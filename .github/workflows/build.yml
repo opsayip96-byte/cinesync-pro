@@ -1,9 +1,19 @@
-name: Build CineSync Pro APK
+name: Build & Release CineSync Pro APK
 
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional GitHub Release tag (e.g. v3.4.0). Leave blank for debug build only.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -24,11 +34,70 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Debug APK
+      - name: Determine Release Tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ inputs.release_tag }}" ]]; then
+            echo "is_release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Debug APK (Standard Push)
+        if: steps.meta.outputs.is_release == 'false'
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload CineSync Pro APK
+      - name: Upload Debug Artifact
+        if: steps.meta.outputs.is_release == 'false'
         uses: actions/upload-artifact@v4
         with:
           name: CineSyncPro-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Decode Release Keystore
+        if: steps.meta.outputs.is_release == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" ]]; then
+            echo "::error::Missing KEYSTORE_BASE64 secret! Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "${{ github.workspace }}/release.keystore"
+
+      - name: Build Signed Release APK
+        if: steps.meta.outputs.is_release == 'true'
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "CineSyncPro-${{ steps.meta.outputs.tag }}.apk"
+
+      - name: Remove Temporary Keystore
+        if: always()
+        run: rm -f "${{ github.workspace }}/release.keystore"
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.is_release == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: CineSync Pro ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            ## CineSync Pro ${{ steps.meta.outputs.tag }} (Android)
+            - Media3 ExoPlayer + FFmpeg Dolby Digital Plus (E-AC-3) / AC-3 / DTS / TrueHD audio
+            - Gesture-controlled cinema player with independent per-viewer Audio & Subtitle tracks
+            - AES-256-GCM end-to-end encrypted watch rooms, voice notes, photos & video clips
+
+            **How to Install:** Download the `.apk` file below and tap it to install (Android 8.0+).
+          files: |
+            CineSyncPro-${{ steps.meta.outputs.tag }}.apk
