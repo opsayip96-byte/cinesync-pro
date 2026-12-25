@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CineSyncPro" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent_violet</item>
+        <item name="colorSecondary">@color/accent_rose</item>
+        <item name="android:colorBackground">@color/bg_oled</item>
+        <item name="colorSurface">@color/bg_surface</item>
+        <item name="android:statusBarColor">@color/bg_oled</item>
+        <item name="android:navigationBarColor">@color/bg_oled</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.CineSyncPro.BottomSheet</item>
+    </style>
+
+    <style name="Theme.CineSyncPro.BottomSheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.CineSyncPro.BottomSheet</item>
+    </style>
+
+    <style name="Widget.CineSyncPro.BottomSheet" parent="Widget.Material3.BottomSheet">
+        <item name="backgroundTint">@color/bg_surface</item>
+    </style>
+</resources>

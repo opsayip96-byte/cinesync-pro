@@ -1,0 +1,88 @@
+package com.cinesync.pro
+
+import org.json.JSONObject
+
+enum class SourceType {
+    NONE, YOUTUBE, DRIVE, DIRECT, LOCAL
+}
+
+data class ResolvedMedia(
+    val sourceType: SourceType,
+    val rawInput: String,
+    val playableUrlOrId: String,
+    val displayTitle: String
+)
+
+data class RoomState(
+    val sourceType: SourceType,
+    val mediaRaw: String,
+    val playableUrlOrId: String,
+    val isPlaying: Boolean,
+    val positionMs: Long,
+    val updatedAtMs: Long,
+    val hostId: String,
+    val hostName: String
+) {
+    fun toJson(): String = JSONObject().apply {
+        put("sourceType", sourceType.name)
+        put("mediaRaw", mediaRaw)
+        put("playable", playableUrlOrId)
+        put("isPlaying", isPlaying)
+        put("pos", positionMs)
+        put("ts", updatedAtMs)
+        put("hostId", hostId)
+        put("hostName", hostName)
+    }.toString()
+
+    companion object {
+        fun fromJson(json: String): RoomState? = try {
+            val o = JSONObject(json)
+            RoomState(
+                sourceType = SourceType.valueOf(o.optString("sourceType", "NONE")),
+                mediaRaw = o.optString("mediaRaw", ""),
+                playableUrlOrId = o.optString("playable", ""),
+                isPlaying = o.optBoolean("isPlaying", false),
+                positionMs = o.optLong("pos", 0L),
+                updatedAtMs = o.optLong("ts", System.currentTimeMillis()),
+                hostId = o.optString("hostId", ""),
+                hostName = o.optString("hostName", "Host")
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+data class ChatMessage(
+    val senderId: String,
+    val senderName: String,
+    val isHost: Boolean,
+    val text: String,
+    val timestampMs: Long,
+    val isSystem: Boolean = false
+) {
+    fun toJson(): String = JSONObject().apply {
+        put("sid", senderId)
+        put("name", senderName)
+        put("host", isHost)
+        put("text", text)
+        put("ts", timestampMs)
+        put("sys", isSystem)
+    }.toString()
+
+    companion object {
+        fun fromJson(json: String): ChatMessage? = try {
+            val o = JSONObject(json)
+            ChatMessage(
+                senderId = o.optString("sid", ""),
+                senderName = o.optString("name", "Guest"),
+                isHost = o.optBoolean("host", false),
+                text = o.optString("text", ""),
+                timestampMs = o.optLong("ts", System.currentTimeMillis()),
+                isSystem = o.optBoolean("sys", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
