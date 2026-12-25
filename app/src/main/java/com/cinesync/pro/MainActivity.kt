@@ -143,7 +143,7 @@ class MainActivity : AppCompatActivity() {
     private var isRecordingVoice = false
     private var voiceRecordStartMs = 0L
     private var voiceOutputFile: File? = null
-    private var voicePlayer: MediaPlayer? = null
+    private var voicePlayer: ExoPlayer? = null
 
     // Aspect Ratio Modes
     private val aspectModes = listOf(
@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                 binding.tvVoiceTimer.text = String.format(
                     Locale.US, "🔴 Recording %d:%02d", elapsedSec / 60, elapsedSec % 60
                 )
-                if (elapsedSec >= 60) {
+                if (elapsedSec >= 35) {
                     stopAndSendVoiceRecording()
                 } else {
                     mainHandler.postDelayed(this, 250L)
@@ -999,8 +999,8 @@ class MainActivity : AppCompatActivity() {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioSamplingRate(22050)
-                setAudioEncodingBitRate(24000)
+                setAudioSamplingRate(44100)
+                setAudioEncodingBitRate(32000)
                 setOutputFile(out.absolutePath)
                 prepare()
                 start()
@@ -1058,7 +1058,7 @@ class MainActivity : AppCompatActivity() {
         val durLabel = String.format(Locale.US, "%d:%02d", durationSec / 60, durationSec % 60)
         showUploadStatus("Sending voice message ($durLabel)...")
         bgExecutor.execute {
-            val url = ChatMediaUploader.uploadFile(file, "audio/mp4", allowInlineFallback = true)
+            val url = ChatMediaUploader.encodeVoiceInlineOrUpload(file)
             runOnUiThread {
                 hideUploadStatus()
                 if (url == null) {
@@ -1088,43 +1088,65 @@ class MainActivity : AppCompatActivity() {
         stopVoicePlayer()
         chatAdapter.playingVoiceIndex = position
 
+        // Temporarily lower movie audio so the voice note is crystal clear
+        exoPlayer?.volume = 0.15f
+
         bgExecutor.execute {
             try {
-                val playPath = if (msg.mediaUrl.startsWith("b64://")) {
+                val mediaUri: Uri = if (msg.mediaUrl.startsWith("b64://")) {
                     val raw = Base64.decode(msg.mediaUrl.substringAfter(";"), Base64.DEFAULT)
                     val tmp = File(cacheDir, "play_voice_${System.currentTimeMillis()}.m4a")
                     tmp.writeBytes(raw)
-                    tmp.absolutePath
+                    Uri.fromFile(tmp)
                 } else {
-                    msg.mediaUrl
+                    Uri.parse(msg.mediaUrl)
                 }
 
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .build()
-                    )
-                    setDataSource(playPath)
-                    setOnCompletionListener {
-                        runOnUiThread { stopVoicePlayer() }
-                    }
-                    setOnErrorListener { _, _, _ ->
-                        runOnUiThread {
-                            stopVoicePlayer()
-                            Toast.makeText(this@MainActivity, "Could not play voice note", Toast.LENGTH_SHORT).show()
+                runOnUiThread {
+                    val okHttp = OkHttpClient.Builder()
+                        .followRedirects(true)
+                        .followSslRedirects(true)
+                        .addInterceptor { chain ->
+                            chain.proceed(
+                                chain.request().newBuilder()
+                                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/131.0")
+                                    .build()
+                            )
                         }
-                        true
-                    }
-                    prepare()
-                    start()
+                        .build()
+                    val dsFactory = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(okHttp))
+                    val renderers = DefaultRenderersFactory(this)
+                        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+
+                    val vp = ExoPlayer.Builder(this, renderers)
+                        .setMediaSourceFactory(DefaultMediaSourceFactory(dsFactory))
+                        .build()
+
+                    vp.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_ENDED) {
+                                stopVoicePlayer()
+                            }
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            stopVoicePlayer()
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Voice error: ${error.errorCodeName}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    })
+                    voicePlayer = vp
+                    vp.setMediaItem(MediaItem.fromUri(mediaUri))
+                    vp.prepare()
+                    vp.playWhenReady = true
                 }
-                voicePlayer = mp
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 runOnUiThread {
                     stopVoicePlayer()
-                    Toast.makeText(this, "Voice playback failed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Voice playback failed: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1138,6 +1160,7 @@ class MainActivity : AppCompatActivity() {
             voicePlayer?.release()
         } catch (_: Exception) {}
         voicePlayer = null
+        exoPlayer?.volume = 1.0f
         chatAdapter.playingVoiceIndex = -1
     }
 
@@ -1146,10 +1169,7 @@ class MainActivity : AppCompatActivity() {
     private fun uploadAndSendChatImage(uri: Uri) {
         showUploadStatus("Compressing & sending photo...")
         bgExecutor.execute {
-            val jpg = ChatMediaUploader.compressImageToCache(this, uri)
-            val url = if (jpg != null) {
-                ChatMediaUploader.uploadFile(jpg, "image/jpeg", allowInlineFallback = true)
-            } else null
+            val url = ChatMediaUploader.encodeImageInline(this, uri)
 
             runOnUiThread {
                 hideUploadStatus()
@@ -1185,7 +1205,7 @@ class MainActivity : AppCompatActivity() {
                 return@execute
             }
             val mbLabel = String.format(Locale.US, "%.1f MB", vid.length() / (1024f * 1024f))
-            val url = ChatMediaUploader.uploadFile(vid, "video/mp4", allowInlineFallback = false)
+            val url = ChatMediaUploader.uploadVideoOrLargeFile(vid, "video/mp4")
 
             runOnUiThread {
                 hideUploadStatus()
@@ -1225,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
                     BitmapFactory.decodeByteArray(b, 0, b.size)
                 } else {
                     val client = OkHttpClient()
-                    client.newCall(Request.Builder().url(msg.mediaUrl).build()).execute().use { r ->
+                    client.newCall(Request.Builder().url(msg.mediaUrl).header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/131.0").build()).execute().use { r ->
                         r.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                     }
                 }
@@ -1239,7 +1259,21 @@ class MainActivity : AppCompatActivity() {
     private fun openChatVideoDialog(msg: ChatMessage) {
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val popupPlayer = ExoPlayer.Builder(this).build()
+        val popupHttp = OkHttpClient.Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .addInterceptor { chain ->
+                chain.proceed(
+                    chain.request().newBuilder()
+                        .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/131.0")
+                        .build()
+                )
+            }
+            .build()
+        val popupDs = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(popupHttp))
+        val popupPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(popupDs))
+            .build()
         val pv = PlayerView(this).apply {
             player = popupPlayer
             useController = true

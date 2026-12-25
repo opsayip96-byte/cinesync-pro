@@ -149,7 +149,7 @@ class ChatAdapter(
                     val bytes = Base64.decode(b64, Base64.DEFAULT)
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 } else {
-                    val req = Request.Builder().url(source).build()
+                    val req = Request.Builder().url(source).header("User-Agent", "Mozilla/5.0 (Linux; Android 15) Chrome/131.0").build()
                     imgHttp.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) null
                         else resp.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
