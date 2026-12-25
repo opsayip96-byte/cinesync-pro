@@ -44,11 +44,23 @@ class RoomKeepAliveService : Service() {
         } catch (_: Exception) {
             stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // User swiped the app away from Recents: stop keep-alive cleanly
+        // User cleared the app from Recents: stop keep-alive and wipe temp cache
+        try {
+            cacheDir.listFiles()?.forEach { f ->
+                val n = f.name
+                if (n.startsWith("voice_") || n.startsWith("play_voice_") ||
+                    n.startsWith("chat_media_") || n.startsWith("enc_vid_") ||
+                    n.startsWith("dl_enc_") || n.startsWith("dec_vid_") ||
+                    n.startsWith("cinesync_sub_")
+                ) {
+                    f.delete()
+                }
+            }
+        } catch (_: Exception) {}
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         super.onTaskRemoved(rootIntent)

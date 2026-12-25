@@ -267,10 +267,13 @@ class MainActivity : AppCompatActivity() {
         setupClickListeners()
         setupBackNavigation()
 
+        // Purge any legacy v3.2/v3.3 disk session keys so a fresh launch never reopens old rooms
+        clearLegacySessionPrefs()
+
         mainHandler.post(vlcProgressUpdater)
         val openedViaDeepLink = handleDeepLink(intent)
-        if (!openedViaDeepLink) {
-            restoreSavedRoomSession()
+        if (!openedViaDeepLink && savedInstanceState != null) {
+            restoreRoomFromInstanceState(savedInstanceState)
         }
     }
 
@@ -301,6 +304,7 @@ class MainActivity : AppCompatActivity() {
                 when {
                     isFullscreen && vlcScreenLocked -> showUnlockHint()
                     isFullscreen -> setFullscreenMode(false)
+                    currentRoomCode.isNotEmpty() -> moveTaskToBack(true)
                     else -> {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -351,18 +355,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        saveRoomSession()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        saveRoomSession()
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
-        saveRoomSession()
+        if (currentRoomCode.isNotBlank() && currentRoomPassword.isNotBlank()) {
+            val posMs = when (activeSourceType) {
+                SourceType.YOUTUBE -> (ytCurrentSecond * 1000f).toLong()
+                SourceType.DRIVE, SourceType.DIRECT, SourceType.LOCAL -> exoPlayer?.currentPosition ?: 0L
+                SourceType.NONE -> 0L
+            }
+            val playing = when (activeSourceType) {
+                SourceType.YOUTUBE -> ytIsPlaying
+                else -> exoPlayer?.playWhenReady == true
+            }
+            outState.putBoolean("ss_in_room", true)
+            outState.putString("ss_room_code", currentRoomCode)
+            outState.putString("ss_room_password", currentRoomPassword)
+            outState.putBoolean("ss_is_host", isHost)
+            outState.putString("ss_source_type", activeSourceType.name)
+            outState.putString("ss_media_raw", activeRawInput)
+            outState.putLong("ss_pos_ms", posMs)
+            outState.putBoolean("ss_was_playing", playing)
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -1489,7 +1501,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         RoomKeepAliveService.start(this, code, host)
-        saveRoomSession()
 
         binding.lobbyContainer.visibility = View.GONE
         binding.roomContainer.visibility = View.VISIBLE
@@ -1558,7 +1569,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun leaveRoom() {
-        clearRoomSession()
         RoomKeepAliveService.stop(this)
         currentRoomCode = ""
         currentRoomPassword = ""
@@ -1640,7 +1650,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         addSystemMessage("Loaded: ${media.displayTitle}")
-        saveRoomSession()
 
         if (shouldBroadcast && isHost) {
             broadcastCurrentState(bumpEpoch = true)
@@ -2062,59 +2071,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveRoomSession() {
-        if (currentRoomCode.isBlank() || currentRoomPassword.isBlank()) return
-        val posMs = when (activeSourceType) {
-            SourceType.YOUTUBE -> (ytCurrentSecond * 1000f).toLong()
-            SourceType.DRIVE, SourceType.DIRECT, SourceType.LOCAL -> exoPlayer?.currentPosition ?: 0L
-            SourceType.NONE -> 0L
+    private fun clearLegacySessionPrefs() {
+        if (prefs.contains("session_in_room")) {
+            prefs.edit()
+                .remove("session_in_room")
+                .remove("session_room_code")
+                .remove("session_room_password")
+                .remove("session_is_host")
+                .remove("session_source_type")
+                .remove("session_media_raw")
+                .remove("session_pos_ms")
+                .remove("session_was_playing")
+                .remove("session_saved_at")
+                .apply()
         }
-        val playing = when (activeSourceType) {
-            SourceType.YOUTUBE -> ytIsPlaying
-            else -> exoPlayer?.playWhenReady == true
-        }
-        prefs.edit()
-            .putBoolean("session_in_room", true)
-            .putString("session_room_code", currentRoomCode)
-            .putString("session_room_password", currentRoomPassword)
-            .putBoolean("session_is_host", isHost)
-            .putString("session_source_type", activeSourceType.name)
-            .putString("session_media_raw", activeRawInput)
-            .putLong("session_pos_ms", posMs)
-            .putBoolean("session_was_playing", playing)
-            .putLong("session_saved_at", System.currentTimeMillis())
-            .apply()
     }
 
-    private fun clearRoomSession() {
-        prefs.edit()
-            .putBoolean("session_in_room", false)
-            .remove("session_room_code")
-            .remove("session_room_password")
-            .remove("session_media_raw")
-            .remove("session_pos_ms")
-            .apply()
-    }
-
-    private fun restoreSavedRoomSession() {
-        if (!prefs.getBoolean("session_in_room", false)) return
-        val savedAt = prefs.getLong("session_saved_at", 0L)
-        if (System.currentTimeMillis() - savedAt > 6 * 3_600_000L) {
-            clearRoomSession()
-            return
-        }
-        val code = prefs.getString("session_room_code", "")?.trim().orEmpty()
-        val pass = prefs.getString("session_room_password", "")?.trim().orEmpty()
+    /**
+     * Restores the active room ONLY when Android recreated the Activity while the app
+     * was still kept in Recents/background (savedInstanceState != null).
+     * If the user swiped/cleared the app from Recents, savedInstanceState is null so the
+     * app always opens fresh on the Homepage.
+     */
+    private fun restoreRoomFromInstanceState(state: Bundle) {
+        if (!state.getBoolean("ss_in_room", false)) return
+        val code = state.getString("ss_room_code", "").trim()
+        val pass = state.getString("ss_room_password", "").trim()
         if (code.length < 4 || pass.length < 4) return
 
-        val wasHost = prefs.getBoolean("session_is_host", false)
-        val rawMedia = prefs.getString("session_media_raw", "").orEmpty()
-        val savedSource = prefs.getString("session_source_type", "NONE").orEmpty()
-        val savedPosMs = prefs.getLong("session_pos_ms", 0L)
-        val wasPlaying = prefs.getBoolean("session_was_playing", false)
+        val wasHost = state.getBoolean("ss_is_host", false)
+        val rawMedia = state.getString("ss_media_raw", "")
+        val savedSource = state.getString("ss_source_type", "NONE")
+        val savedPosMs = state.getLong("ss_pos_ms", 0L)
+        val wasPlaying = state.getBoolean("ss_was_playing", false)
 
         enterRoom(code, pass, host = wasHost)
-        addSystemMessage("🔒 Restored your encrypted room session.")
 
         if (rawMedia.isNotBlank() && savedSource != "NONE") {
             if (savedSource == SourceType.LOCAL.name) {
@@ -2140,15 +2131,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        saveRoomSession()
-        if (isFinishing && currentRoomCode.isBlank()) {
+        if (isFinishing) {
             RoomKeepAliveService.stop(this)
+            clearTempMediaCache()
         }
         super.onDestroy()
         cancelVoiceRecording()
         stopVoicePlayer()
         mainHandler.removeCallbacksAndMessages(null)
-        if (isFinishing) clearTempMediaCache()
         syncClient?.stop()
         exoPlayer?.release()
         exoPlayer = null
