@@ -32,7 +32,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:letterSpacing="0.08"
-                    android:text="CINESYNC PRO • VLC EDITION"
+                    android:text="CINESYNC PRO • v3 CINEMA"
                     android:textColor="@color/vlc_orange"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -52,15 +52,15 @@
 
             <Space
                 android:layout_width="1dp"
-                android:layout_height="32dp" />
+                android:layout_height="30dp" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Watch Together.
-VLC Cinema Engine."
+Butter-Smooth Cinema."
                 android:textColor="@color/text_primary"
-                android:textSize="30sp"
+                android:textSize="29sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -68,13 +68,13 @@ VLC Cinema Engine."
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="4dp"
-                android:text="YouTube + Google Drive movies with VLC gesture controls, independent Multi-Audio &amp; Subtitles for every viewer, and floating fullscreen chat."
+                android:text="Host-locked playback, 120s deep buffer sync, VLC gestures, independent Multi-Audio &amp; Subtitle sync, fullscreen emoji reactions, and voice/photo/video chat."
                 android:textColor="@color/text_secondary"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
 
             <Space
                 android:layout_width="1dp"
-                android:layout_height="24dp" />
+                android:layout_height="22dp" />
 
             <!-- Profile & Create Room Card -->
             <LinearLayout
@@ -184,7 +184,7 @@ VLC Cinema Engine."
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="Media3 ExoPlayer + FFmpeg Dolby/DTS Audio + VLC Swipe Gestures + Global TLS Sync"
+                android:text="Media3 ExoPlayer + FFmpeg Dolby/DTS + Smooth Buffer Sync + Rich Media Chat"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -259,14 +259,14 @@ VLC Cinema Engine."
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Dual Engine Player Stage (16:9 in Portrait, Fullscreen in Landscape) -->
+        <!-- Dual Engine Player Stage -->
         <FrameLayout
             android:id="@+id/playerStage"
             android:layout_width="match_parent"
             android:layout_height="230dp"
             android:background="#000000">
 
-            <!-- Native Media3 ExoPlayer View (Custom VLC Overlay replaces default controller) -->
+            <!-- Native Media3 ExoPlayer View -->
             <androidx.media3.ui.PlayerView
                 android:id="@+id/exoPlayerView"
                 android:layout_width="match_parent"
@@ -294,6 +294,7 @@ VLC Cinema Engine."
                 android:padding="20dp">
 
                 <TextView
+                    android:id="@+id/tvStageStatusTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="VLC CINEMA STAGE READY"
@@ -302,17 +303,18 @@ VLC Cinema Engine."
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/tvStageStatusHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:gravity="center"
                     android:text="Paste a YouTube or Google Drive movie link below,
-or pick a local video file to watch together."
+or pick a local video file to watch."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- VLC Gesture Capture Surface (Active only for ExoPlayer streams) -->
+            <!-- VLC Gesture Capture Surface -->
             <View
                 android:id="@+id/vlcGestureSurface"
                 android:layout_width="match_parent"
@@ -321,7 +323,7 @@ or pick a local video file to watch together."
                 android:focusable="true"
                 android:visibility="gone" />
 
-            <!-- Floating Right-to-Left Fullscreen Chat Ticker Layer (Under screen) -->
+            <!-- Floating Right-to-Left Fullscreen Chat Ticker Layer -->
             <FrameLayout
                 android:id="@+id/marqueeOverlay"
                 android:layout_width="match_parent"
@@ -341,7 +343,7 @@ or pick a local video file to watch together."
                 android:clickable="false"
                 android:focusable="false" />
 
-            <!-- VLC Center Gesture Feedback HUD (Brightness / Volume / Seek Preview) -->
+            <!-- VLC Center Gesture Feedback HUD -->
             <LinearLayout
                 android:id="@+id/vlcGestureHud"
                 android:layout_width="wrap_content"
@@ -375,7 +377,7 @@ or pick a local video file to watch together."
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- VLC Screen Unlock Floating Button (Shown on tap when locked) -->
+            <!-- VLC Screen Unlock Button -->
             <TextView
                 android:id="@+id/btnVlcUnlock"
                 android:layout_width="wrap_content"
@@ -462,8 +464,9 @@ or pick a local video file to watch together."
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Center VLC Transport Controls -->
+                <!-- Center VLC Transport Controls (HOST ONLY) -->
                 <LinearLayout
+                    android:id="@+id/vlcHostTransportBar"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
@@ -505,7 +508,22 @@ or pick a local video file to watch together."
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Bottom VLC Seekbar + Audio/Subs/Aspect/Fullscreen Row -->
+                <!-- Guest Playback Lock Notice (Shown in center instead of transport buttons for Guests) -->
+                <TextView
+                    android:id="@+id/tvGuestPlaybackNotice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_status_pill"
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="8dp"
+                    android:text="🎬 Synced to Host • Swipe Left/Right for Brightness &amp; Volume"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <!-- Bottom VLC Panel: Fullscreen Emojis + Seekbar + Action Pills -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -513,9 +531,70 @@ or pick a local video file to watch together."
                     android:background="@drawable/bg_vlc_bottom_scrim"
                     android:orientation="vertical"
                     android:paddingHorizontal="12dp"
-                    android:paddingTop="14dp"
+                    android:paddingTop="10dp"
                     android:paddingBottom="10dp">
 
+                    <!-- Fullscreen Scene Reaction Emoji Bar (Visible in Fullscreen when HUD shown) -->
+                    <LinearLayout
+                        android:id="@+id/vlcFullscreenEmojiBar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginBottom="6dp"
+                        android:background="@drawable/bg_status_pill"
+                        android:gravity="center"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/fsReactFire"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="3dp"
+                            android:text="🔥"
+                            android:textSize="20sp" />
+
+                        <TextView
+                            android:id="@+id/fsReactLaugh"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="3dp"
+                            android:text="😂"
+                            android:textSize="20sp" />
+
+                        <TextView
+                            android:id="@+id/fsReactShock"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="3dp"
+                            android:text="😱"
+                            android:textSize="20sp" />
+
+                        <TextView
+                            android:id="@+id/fsReactHeart"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="3dp"
+                            android:text="❤️"
+                            android:textSize="20sp" />
+
+                        <TextView
+                            android:id="@+id/fsReactClap"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="3dp"
+                            android:text="👏"
+                            android:textSize="20sp" />
+                    </LinearLayout>
+
+                    <!-- Seekbar Row -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -552,6 +631,7 @@ or pick a local video file to watch together."
                             android:textStyle="bold" />
                     </LinearLayout>
 
+                    <!-- Bottom Buttons Row -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -630,24 +710,74 @@ or pick a local video file to watch together."
                 </LinearLayout>
             </FrameLayout>
 
-            <!-- YouTube Fullscreen Exit Pill -->
-            <TextView
-                android:id="@+id/btnYtExitFullscreen"
+            <!-- YouTube Fullscreen Floating Bar (Emojis + Exit Full) -->
+            <LinearLayout
+                android:id="@+id/ytFullscreenBar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|end"
                 android:layout_margin="12dp"
                 android:background="@drawable/bg_status_pill"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp"
-                android:text="Exit Full"
-                android:textColor="@color/vlc_orange"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/ytReactFire"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:text="🔥"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/ytReactLaugh"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:text="😂"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/ytReactShock"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:text="😱"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/ytReactHeart"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:text="❤️"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/ytReactClap"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="6dp"
+                    android:text="👏"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/btnYtExitFullscreen"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="6dp"
+                    android:text="Exit"
+                    android:textColor="@color/vlc_orange"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </FrameLayout>
 
-        <!-- Below-Player Controls & Chat (Hidden in Fullscreen) -->
+        <!-- Below-Player Controls & Rich Chat -->
         <LinearLayout
             android:id="@+id/lowerPanel"
             android:layout_width="match_parent"
@@ -749,8 +879,9 @@ or pick a local video file to watch together."
                 </LinearLayout>
             </HorizontalScrollView>
 
-            <!-- Media URL Loader Row -->
+            <!-- Media URL Loader Row (HOST ONLY) -->
             <LinearLayout
+                android:id="@+id/mediaUrlBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="#0D0D16"
@@ -789,7 +920,7 @@ or pick a local video file to watch together."
                     app:backgroundTint="@null" />
             </LinearLayout>
 
-            <!-- Quick Emoji Reaction Bar -->
+            <!-- Portrait Quick Emoji Reaction Bar -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -853,7 +984,71 @@ or pick a local video file to watch together."
                 android:paddingHorizontal="12dp"
                 android:paddingBottom="6dp" />
 
-            <!-- Chat Composer (Inset-protected above 3-button nav bar & keyboard) -->
+            <!-- Active Voice Recording Bar (Shown while recording voice message) -->
+            <LinearLayout
+                android:id="@+id/voiceRecordingBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="10dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/bg_recording_bar"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvVoiceTimer"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🔴 Recording 0:00"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnCancelVoice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_chip_dark"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="6dp"
+                    android:text="Cancel"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnSendVoiceNow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_gradient_btn"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="6dp"
+                    android:text="Send Voice"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Media Upload Progress Banner -->
+            <TextView
+                android:id="@+id/tvUploadProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#1A1A2E"
+                android:gravity="center"
+                android:paddingVertical="5dp"
+                android:text="Uploading media..."
+                android:textColor="@color/accent_cyan"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <!-- Rich Chat Composer (Attach + Text + Mic + Send) -->
             <LinearLayout
                 android:id="@+id/chatComposerBar"
                 android:layout_width="match_parent"
@@ -861,30 +1056,51 @@ or pick a local video file to watch together."
                 android:background="@color/bg_surface"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="10dp">
+                android:padding="8dp">
+
+                <TextView
+                    android:id="@+id/btnAttachMedia"
+                    android:layout_width="40dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_chip_dark"
+                    android:gravity="center"
+                    android:text="📎"
+                    android:textSize="17sp" />
 
                 <EditText
                     android:id="@+id/etChatInput"
                     android:layout_width="0dp"
                     android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:background="@drawable/bg_pill_input"
                     android:hint="Message the room..."
                     android:imeOptions="actionSend"
                     android:inputType="textCapSentences"
                     android:maxLines="2"
-                    android:paddingHorizontal="14dp"
+                    android:paddingHorizontal="12dp"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_muted"
                     android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btnVoiceMic"
+                    android:layout_width="40dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_chip_dark"
+                    android:gravity="center"
+                    android:text="🎤"
+                    android:textSize="17sp" />
 
                 <Button
                     android:id="@+id/btnSendChat"
                     android:layout_width="wrap_content"
                     android:layout_height="44dp"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/bg_gradient_btn"
-                    android:minWidth="68dp"
+                    android:minWidth="60dp"
+                    android:paddingHorizontal="12dp"
                     android:text="Send"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"

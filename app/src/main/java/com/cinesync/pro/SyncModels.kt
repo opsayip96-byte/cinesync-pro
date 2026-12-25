@@ -21,7 +21,8 @@ data class RoomState(
     val positionMs: Long,
     val updatedAtMs: Long,
     val hostId: String,
-    val hostName: String
+    val hostName: String,
+    val seekEpoch: Int = 0
 ) {
     fun toJson(): String = JSONObject().apply {
         put("sourceType", sourceType.name)
@@ -32,6 +33,7 @@ data class RoomState(
         put("ts", updatedAtMs)
         put("hostId", hostId)
         put("hostName", hostName)
+        put("epoch", seekEpoch)
     }.toString()
 
     companion object {
@@ -45,7 +47,8 @@ data class RoomState(
                 positionMs = o.optLong("pos", 0L),
                 updatedAtMs = o.optLong("ts", System.currentTimeMillis()),
                 hostId = o.optString("hostId", ""),
-                hostName = o.optString("hostName", "Host")
+                hostName = o.optString("hostName", "Host"),
+                seekEpoch = o.optInt("epoch", 0)
             )
         } catch (_: Exception) {
             null
@@ -59,7 +62,10 @@ data class ChatMessage(
     val isHost: Boolean,
     val text: String,
     val timestampMs: Long,
-    val isSystem: Boolean = false
+    val isSystem: Boolean = false,
+    val mediaType: String = "TEXT",      // TEXT, VOICE, IMAGE, VIDEO
+    val mediaUrl: String = "",           // HTTPS URL or base64://... fallback
+    val mediaMeta: String = ""           // Duration or file size label
 ) {
     fun toJson(): String = JSONObject().apply {
         put("sid", senderId)
@@ -68,6 +74,9 @@ data class ChatMessage(
         put("text", text)
         put("ts", timestampMs)
         put("sys", isSystem)
+        if (mediaType != "TEXT") put("mt", mediaType)
+        if (mediaUrl.isNotEmpty()) put("mu", mediaUrl)
+        if (mediaMeta.isNotEmpty()) put("mm", mediaMeta)
     }.toString()
 
     companion object {
@@ -79,7 +88,10 @@ data class ChatMessage(
                 isHost = o.optBoolean("host", false),
                 text = o.optString("text", ""),
                 timestampMs = o.optLong("ts", System.currentTimeMillis()),
-                isSystem = o.optBoolean("sys", false)
+                isSystem = o.optBoolean("sys", false),
+                mediaType = o.optString("mt", "TEXT"),
+                mediaUrl = o.optString("mu", ""),
+                mediaMeta = o.optString("mm", "")
             )
         } catch (_: Exception) {
             null

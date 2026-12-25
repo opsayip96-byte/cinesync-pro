@@ -51,7 +51,11 @@ object TrackManager {
             else
                 "Personal choice — switch audio language freely on your own device",
             options = options,
-            showExternalSubButton = false,
+            isSubtitleSheet = false,
+            hasExternalSub = false,
+            currentSubDelayMs = 0L,
+            onSubSizeSelected = null,
+            onSubDelayAdjusted = null,
             onExternalSubClick = null
         ) { selected ->
             val group = selected.group ?: return@showSheet
@@ -69,15 +73,23 @@ object TrackManager {
     fun showSubtitleTrackSheet(
         context: Context,
         player: ExoPlayer,
+        hasExternalSub: Boolean,
+        currentSubDelayMs: Long,
+        onSubSizeSelected: (Float) -> Unit,
+        onSubDelayAdjusted: (Long) -> Unit,
         onLoadExternalSubtitle: () -> Unit
     ) {
         val options = extractTracks(player, C.TRACK_TYPE_TEXT, includeDisable = true)
         showSheet(
             context = context,
             title = "Subtitles",
-            subtitle = "Personal choice — pick embedded subtitles or load your own .SRT / .VTT / .ASS",
+            subtitle = "Personal choice — embedded tracks stay frame-synced automatically",
             options = options,
-            showExternalSubButton = true,
+            isSubtitleSheet = true,
+            hasExternalSub = hasExternalSub,
+            currentSubDelayMs = currentSubDelayMs,
+            onSubSizeSelected = onSubSizeSelected,
+            onSubDelayAdjusted = onSubDelayAdjusted,
             onExternalSubClick = onLoadExternalSubtitle
         ) { selected ->
             if (selected.isDisableOption) {
@@ -213,7 +225,11 @@ object TrackManager {
         title: String,
         subtitle: String,
         options: List<TrackOption>,
-        showExternalSubButton: Boolean,
+        isSubtitleSheet: Boolean,
+        hasExternalSub: Boolean,
+        currentSubDelayMs: Long,
+        onSubSizeSelected: ((Float) -> Unit)?,
+        onSubDelayAdjusted: ((Long) -> Unit)?,
         onExternalSubClick: (() -> Unit)?,
         onOptionSelected: (TrackOption) -> Unit
     ) {
@@ -221,6 +237,49 @@ object TrackManager {
         val view = LayoutInflater.from(context).inflate(R.layout.sheet_track_picker, null)
         view.findViewById<TextView>(R.id.tvSheetTitle).text = title
         view.findViewById<TextView>(R.id.tvSheetSubtitle).text = subtitle
+
+        val toolsPanel = view.findViewById<LinearLayout>(R.id.subtitleToolsPanel)
+        if (isSubtitleSheet) {
+            toolsPanel.visibility = View.VISIBLE
+            view.findViewById<TextView>(R.id.btnSubSizeS).setOnClickListener {
+                onSubSizeSelected?.invoke(0.042f)
+                Toast.makeText(context, "Subtitle size: Small", Toast.LENGTH_SHORT).show()
+            }
+            view.findViewById<TextView>(R.id.btnSubSizeM).setOnClickListener {
+                onSubSizeSelected?.invoke(0.056f)
+                Toast.makeText(context, "Subtitle size: Normal", Toast.LENGTH_SHORT).show()
+            }
+            view.findViewById<TextView>(R.id.btnSubSizeL).setOnClickListener {
+                onSubSizeSelected?.invoke(0.072f)
+                Toast.makeText(context, "Subtitle size: Large", Toast.LENGTH_SHORT).show()
+            }
+            view.findViewById<TextView>(R.id.btnSubSizeXL).setOnClickListener {
+                onSubSizeSelected?.invoke(0.088f)
+                Toast.makeText(context, "Subtitle size: Cinema XL", Toast.LENGTH_SHORT).show()
+            }
+
+            if (hasExternalSub && onSubDelayAdjusted != null) {
+                val offsetRow = view.findViewById<LinearLayout>(R.id.subSyncOffsetRow)
+                offsetRow.visibility = View.VISIBLE
+                val tvDelay = view.findViewById<TextView>(R.id.tvSubDelayLabel)
+                var delay = currentSubDelayMs
+                fun renderDelay() {
+                    val sign = if (delay > 0) "+" else ""
+                    tvDelay.text = String.format(Locale.US, "Sync: %s%.1fs", sign, delay / 1000f)
+                }
+                renderDelay()
+
+                fun bump(delta: Long) {
+                    delay += delta
+                    renderDelay()
+                    onSubDelayAdjusted(delay)
+                }
+                view.findViewById<TextView>(R.id.btnSubMinus500).setOnClickListener { bump(-500L) }
+                view.findViewById<TextView>(R.id.btnSubMinus100).setOnClickListener { bump(-100L) }
+                view.findViewById<TextView>(R.id.btnSubPlus100).setOnClickListener { bump(100L) }
+                view.findViewById<TextView>(R.id.btnSubPlus500).setOnClickListener { bump(500L) }
+            }
+        }
 
         val container = view.findViewById<LinearLayout>(R.id.trackListContainer)
         val inflater = LayoutInflater.from(context)
@@ -240,7 +299,7 @@ object TrackManager {
         }
 
         val btnExt = view.findViewById<TextView>(R.id.btnLoadExternalSub)
-        if (showExternalSubButton && onExternalSubClick != null) {
+        if (isSubtitleSheet && onExternalSubClick != null) {
             btnExt.visibility = View.VISIBLE
             btnExt.setOnClickListener {
                 dialog.dismiss()

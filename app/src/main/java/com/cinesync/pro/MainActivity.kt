@@ -2,14 +2,22 @@
 
 package com.cinesync.pro
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +25,7 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.Base64
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -27,6 +36,7 @@ import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -35,6 +45,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -49,20 +60,28 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cinesync.pro.databinding.ActivityMainBinding
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
@@ -71,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val prefs by lazy { getSharedPreferences("cinesync_pro_prefs", MODE_PRIVATE) }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val bgExecutor = Executors.newCachedThreadPool()
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     // Identity & Room
@@ -106,15 +126,26 @@ class MainActivity : AppCompatActivity() {
     private var ytCurrentSecond: Float = 0f
     private var ytIsPlaying: Boolean = false
 
-    // Active Media State
+    // Active Media & Sync State
     private var activeSourceType = SourceType.NONE
     private var activeRawInput = ""
     private var activePlayableUrlOrId = ""
     private var activeLocalUri: Uri? = null
+    private var externalSubOriginalUri: Uri? = null
+    private var externalSubDelayMs: Long = 0L
     private var latestRemoteState: RoomState? = null
+    private var hostSeekEpoch = 0
+    private var lastAppliedSeekEpoch = -1
     private var suppressSyncBroadcast = false
 
-    // Aspect Ratio Modes (VLC Style)
+    // Voice Recording & Playback State
+    private var mediaRecorder: MediaRecorder? = null
+    private var isRecordingVoice = false
+    private var voiceRecordStartMs = 0L
+    private var voiceOutputFile: File? = null
+    private var voicePlayer: MediaPlayer? = null
+
+    // Aspect Ratio Modes
     private val aspectModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom",
@@ -125,22 +156,14 @@ class MainActivity : AppCompatActivity() {
 
     // Networking & Chat
     private var syncClient: MqttSyncClient? = null
-    private val chatAdapter = ChatAdapter()
+    private lateinit var chatAdapter: ChatAdapter
     private val tickerPalette = listOf(
         "#FF9E2C", "#38BDF8", "#F472B6", "#34D399", "#A78BFA", "#FBBF24"
     )
 
-    private val hideVlcHudRunnable = Runnable {
-        hideVlcControls()
-    }
-
-    private val hideUnlockPillRunnable = Runnable {
-        binding.btnVlcUnlock.visibility = View.GONE
-    }
-
-    private val hideGestureHudRunnable = Runnable {
-        binding.vlcGestureHud.visibility = View.GONE
-    }
+    private val hideVlcHudRunnable = Runnable { hideVlcControls() }
+    private val hideUnlockPillRunnable = Runnable { binding.btnVlcUnlock.visibility = View.GONE }
+    private val hideGestureHudRunnable = Runnable { binding.vlcGestureHud.visibility = View.GONE }
 
     private val vlcProgressUpdater = object : Runnable {
         override fun run() {
@@ -149,15 +172,33 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val hostHeartbeat = object : Runnable {
+    private val voiceTimerUpdater = object : Runnable {
         override fun run() {
-            if (isHost && activeSourceType != SourceType.NONE && activeSourceType != SourceType.LOCAL) {
-                broadcastCurrentState()
+            if (isRecordingVoice) {
+                val elapsedSec = ((System.currentTimeMillis() - voiceRecordStartMs) / 1000L).toInt()
+                binding.tvVoiceTimer.text = String.format(
+                    Locale.US, "🔴 Recording %d:%02d", elapsedSec / 60, elapsedSec % 60
+                )
+                if (elapsedSec >= 60) {
+                    stopAndSendVoiceRecording()
+                } else {
+                    mainHandler.postDelayed(this, 250L)
+                }
             }
-            mainHandler.postDelayed(this, 3000L)
         }
     }
 
+    // Host sync heartbeat every 2 seconds for ultra-tight lockstep viewing
+    private val hostHeartbeat = object : Runnable {
+        override fun run() {
+            if (isHost && activeSourceType != SourceType.NONE && activeSourceType != SourceType.LOCAL) {
+                broadcastCurrentState(bumpEpoch = false)
+            }
+            mainHandler.postDelayed(this, 2000L)
+        }
+    }
+
+    // SAF & Permission Launchers
     private val pickLocalVideoLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -175,8 +216,29 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            attachExternalSubtitle(uri)
+            externalSubOriginalUri = uri
+            externalSubDelayMs = 0L
+            attachExternalSubtitle(uri, 0L)
         }
+    }
+
+    private val pickChatImageLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) uploadAndSendChatImage(uri)
+    }
+
+    private val pickChatVideoLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) uploadAndSendChatVideo(uri)
+    }
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceRecording()
+        else Toast.makeText(this, "Microphone permission is required for voice messages", Toast.LENGTH_SHORT).show()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -201,10 +263,6 @@ class MainActivity : AppCompatActivity() {
         handleDeepLink(intent)
     }
 
-    /**
-     * Fixes Android 15/16 edge-to-edge overlap so the chat input box NEVER sits
-     * behind the 3-button navigation bar and lifts cleanly above the keyboard.
-     */
     private fun setupEdgeToEdgeInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, windowInsets ->
             val sysBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -212,20 +270,14 @@ class MainActivity : AppCompatActivity() {
             val bottomInset = maxOf(sysBars.bottom, ime.bottom)
 
             binding.lobbyContainer.setPadding(
-                sysBars.left,
-                sysBars.top,
-                sysBars.right,
-                bottomInset
+                sysBars.left, sysBars.top, sysBars.right, bottomInset
             )
 
             if (isFullscreen) {
                 binding.roomContainer.setPadding(0, 0, 0, 0)
             } else {
                 binding.roomContainer.setPadding(
-                    sysBars.left,
-                    sysBars.top,
-                    sysBars.right,
-                    bottomInset
+                    sysBars.left, sysBars.top, sysBars.right, bottomInset
                 )
             }
             windowInsets
@@ -236,12 +288,8 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    isFullscreen && vlcScreenLocked -> {
-                        showUnlockHint()
-                    }
-                    isFullscreen -> {
-                        setFullscreenMode(false)
-                    }
+                    isFullscreen && vlcScreenLocked -> showUnlockHint()
+                    isFullscreen -> setFullscreenMode(false)
                     else -> {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -268,21 +316,34 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupChatRecycler() {
+        chatAdapter = ChatAdapter(
+            onPlayVoiceClick = { msg, pos -> toggleVoiceMessagePlayback(msg, pos) },
+            onImageClick = { msg -> openChatImageDialog(msg) },
+            onVideoClick = { msg -> openChatVideoDialog(msg) }
+        )
         binding.rvChat.layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
         }
         binding.rvChat.adapter = chatAdapter
     }
 
+    /**
+     * Pro butter-smooth ExoPlayer setup:
+     * - 120s deep forward buffer + 15s RAM back-buffer (eliminates repeated Drive rebuffering)
+     * - Warm OkHttp connection pool for fast Range requests
+     * - Async MediaCodec hardware queueing + Jellyfin FFmpeg Dolby/DTS audio decoder
+     * - Constant-bitrate seeking + CLOSEST_SYNC for frame-accurate subtitle & video sync
+     */
     private fun setupExoPlayer() {
         val okHttp = OkHttpClient.Builder()
             .followRedirects(true)
             .followSslRedirects(true)
+            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
             .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) CineSyncPro/2.0")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) CineSyncPro/3.0")
                     .build()
                 chain.proceed(req)
             }
@@ -290,13 +351,30 @@ class MainActivity : AppCompatActivity() {
 
         val httpFactory = OkHttpDataSource.Factory(okHttp)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                30_000,   // minBufferMs: 30s
+                120_000,  // maxBufferMs: 2 full minutes pre-buffered in RAM
+                1_500,    // fast initial playback start (1.5s)
+                2_500     // quick recovery after rebuffer
+            )
+            .setBackBuffer(15_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
 
         exoPlayer = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
+            .setLoadControl(loadControl)
             .build().apply {
+                setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 addListener(object : Player.Listener {
                     override fun onTracksChanged(tracks: Tracks) {
                         updateTrackBadges()
@@ -305,7 +383,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         updateVlcPlayPauseIcon()
                         if (isHost && !suppressSyncBroadcast && activeSourceType != SourceType.YOUTUBE) {
-                            broadcastCurrentState()
+                            broadcastCurrentState(bumpEpoch = false)
                         }
                     }
 
@@ -318,7 +396,14 @@ class MainActivity : AppCompatActivity() {
                             reason == Player.DISCONTINUITY_REASON_SEEK &&
                             activeSourceType != SourceType.YOUTUBE
                         ) {
-                            broadcastCurrentState()
+                            broadcastCurrentState(bumpEpoch = true)
+                        }
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (!isHost && playbackState == Player.STATE_READY) {
+                            // Immediately catch up smoothly once initial buffer is ready
+                            latestRemoteState?.let { applyRemoteState(it, forceSeek = false) }
                         }
                     }
 
@@ -385,13 +470,26 @@ class MainActivity : AppCompatActivity() {
                     PlayerConstants.PlayerState.PLAYING -> {
                         ytIsPlaying = true
                         if (isHost && !suppressSyncBroadcast && activeSourceType == SourceType.YOUTUBE) {
-                            broadcastCurrentState()
+                            broadcastCurrentState(bumpEpoch = false)
+                        } else if (!isHost && !suppressSyncBroadcast && activeSourceType == SourceType.YOUTUBE) {
+                            // Enforce Host-Only Playback on YouTube
+                            val hostPlaying = latestRemoteState?.isPlaying ?: false
+                            if (!hostPlaying) {
+                                player.pause()
+                                Toast.makeText(this@MainActivity, "Only Host can play/pause", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                     PlayerConstants.PlayerState.PAUSED -> {
                         ytIsPlaying = false
                         if (isHost && !suppressSyncBroadcast && activeSourceType == SourceType.YOUTUBE) {
-                            broadcastCurrentState()
+                            broadcastCurrentState(bumpEpoch = false)
+                        } else if (!isHost && !suppressSyncBroadcast && activeSourceType == SourceType.YOUTUBE) {
+                            val hostPlaying = latestRemoteState?.isPlaying ?: false
+                            if (hostPlaying) {
+                                player.play()
+                                Toast.makeText(this@MainActivity, "Only Host can play/pause", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                     else -> {}
@@ -419,6 +517,11 @@ class MainActivity : AppCompatActivity() {
                 override fun onDoubleTap(e: MotionEvent): Boolean {
                     if (vlcScreenLocked) {
                         showUnlockHint()
+                        return true
+                    }
+                    // Host-only seeking (Guests can still watch, adjust brightness/volume/tracks)
+                    if (!isHost && activeSourceType != SourceType.LOCAL) {
+                        showGestureFeedback("HOST ONLY", "Playback Locked")
                         return true
                     }
                     val width = binding.vlcGestureSurface.width.coerceAtLeast(1)
@@ -462,7 +565,11 @@ class MainActivity : AppCompatActivity() {
 
                     if (gestureMode == GestureMode.NONE) {
                         if (abs(dx) > threshold && abs(dx) > abs(dy) * 1.3f) {
-                            gestureMode = GestureMode.SEEK
+                            if (isHost || activeSourceType == SourceType.LOCAL) {
+                                gestureMode = GestureMode.SEEK
+                            } else {
+                                showGestureFeedback("HOST ONLY", "Seek Locked")
+                            }
                         } else if (abs(dy) > threshold && abs(dy) > abs(dx) * 1.3f) {
                             gestureMode = if (touchStartX < width / 2f) {
                                 GestureMode.BRIGHTNESS
@@ -479,8 +586,7 @@ class MainActivity : AppCompatActivity() {
                             val lp = window.attributes
                             lp.screenBrightness = newBright
                             window.attributes = lp
-                            val pct = (newBright * 100).toInt()
-                            showGestureFeedback("BRIGHTNESS", "$pct%", autoHide = false)
+                            showGestureFeedback("BRIGHTNESS", "${(newBright * 100).toInt()}%", autoHide = false)
                         }
                         GestureMode.VOLUME -> {
                             val deltaSteps = (dy / (height * 0.75f)) * maxVolume
@@ -494,9 +600,8 @@ class MainActivity : AppCompatActivity() {
                             val deltaMs = ((dx / width) * 90_000f).toLong()
                             pendingSeekTargetMs = (initialSeekPosMs + deltaMs).coerceIn(0L, duration)
                             val sign = if (deltaMs >= 0) "+" else "-"
-                            val secDelta = abs(deltaMs) / 1000
                             showGestureFeedback(
-                                "SEEK ${sign}${secDelta}s",
+                                "SEEK ${sign}${abs(deltaMs) / 1000}s",
                                 formatTime(pendingSeekTargetMs),
                                 autoHide = false
                             )
@@ -508,7 +613,7 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (gestureMode == GestureMode.SEEK && pendingSeekTargetMs >= 0L) {
                         exoPlayer?.seekTo(pendingSeekTargetMs)
-                        if (isHost) broadcastCurrentState()
+                        if (isHost) broadcastCurrentState(bumpEpoch = true)
                     }
                     if (gestureMode != GestureMode.NONE) {
                         mainHandler.removeCallbacks(hideGestureHudRunnable)
@@ -522,11 +627,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyHostPermissionUI() {
+        val canControlPlayback = isHost || activeSourceType == SourceType.LOCAL
+        binding.vlcHostTransportBar.visibility = if (canControlPlayback) View.VISIBLE else View.GONE
+        binding.tvGuestPlaybackNotice.visibility = if (canControlPlayback) View.GONE else View.VISIBLE
+        binding.vlcSeekBar.isEnabled = canControlPlayback
+        binding.mediaUrlBar.visibility = if (isHost) View.VISIBLE else View.GONE
+
+        if (!isHost && activeSourceType == SourceType.NONE) {
+            binding.tvStageStatusTitle.text = "WAITING FOR HOST"
+            binding.tvStageStatusHint.text = "As soon as the Host plays a movie,
+it will stream & sync automatically here."
+        } else {
+            binding.tvStageStatusTitle.text = "VLC CINEMA STAGE READY"
+            binding.tvStageStatusHint.text = "Paste a YouTube or Google Drive movie link below,
+or pick a local video file to watch."
+        }
+    }
+
     private fun showVlcControls() {
         if (activeSourceType == SourceType.YOUTUBE || activeSourceType == SourceType.NONE) return
         vlcControlsVisible = true
         binding.vlcControlsOverlay.visibility = View.VISIBLE
         binding.btnVlcBack.visibility = if (isFullscreen) View.VISIBLE else View.GONE
+        binding.vlcFullscreenEmojiBar.visibility = if (isFullscreen) View.VISIBLE else View.GONE
+        applyHostPermissionUI()
         updateVlcPlayPauseIcon()
         updateVlcProgressUI()
         scheduleVlcAutoHide()
@@ -540,7 +665,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleVlcAutoHide() {
         mainHandler.removeCallbacks(hideVlcHudRunnable)
-        mainHandler.postDelayed(hideVlcHudRunnable, 3500L)
+        mainHandler.postDelayed(hideVlcHudRunnable, 3800L)
     }
 
     private fun showUnlockHint() {
@@ -560,11 +685,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun seekExoRelative(deltaMs: Long) {
+        if (!isHost && activeSourceType != SourceType.LOCAL) return
         val player = exoPlayer ?: return
         val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = (player.currentPosition + deltaMs).coerceIn(0L, dur)
         player.seekTo(target)
-        if (isHost) broadcastCurrentState()
+        if (isHost) broadcastCurrentState(bumpEpoch = true)
         updateVlcProgressUI()
     }
 
@@ -627,6 +753,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnLoadMedia.setOnClickListener {
+            if (!isHost) {
+                Toast.makeText(this, "Only the Host can load movies for the room", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val raw = binding.etMediaUrl.text.toString().trim()
             val apiKey = prefs.getString("drive_api_key", "") ?: ""
             val resolved = MediaResolver.resolve(raw, apiKey)
@@ -645,14 +775,11 @@ class MainActivity : AppCompatActivity() {
             pickLocalVideoLauncher.launch(arrayOf("video/*", "application/octet-stream"))
         }
 
+        // Independent Audio & Subtitle pickers — freely usable by BOTH Host and Guests
         val openAudio = View.OnClickListener {
             scheduleVlcAutoHide()
             if (activeSourceType == SourceType.YOUTUBE) {
-                Toast.makeText(
-                    this,
-                    "Use YouTube's gear icon for YouTube audio tracks",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Use YouTube's gear icon for YouTube audio tracks", Toast.LENGTH_SHORT).show()
                 return@OnClickListener
             }
             exoPlayer?.let { TrackManager.showAudioTrackSheet(this, it) }
@@ -661,35 +788,46 @@ class MainActivity : AppCompatActivity() {
         val openSubs = View.OnClickListener {
             scheduleVlcAutoHide()
             if (activeSourceType == SourceType.YOUTUBE) {
-                Toast.makeText(
-                    this,
-                    "Use YouTube's CC icon for YouTube captions",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Use YouTube's CC icon for YouTube captions", Toast.LENGTH_SHORT).show()
                 return@OnClickListener
             }
             exoPlayer?.let { player ->
-                TrackManager.showSubtitleTrackSheet(this, player) {
-                    pickExternalSubLauncher.launch(
-                        arrayOf("text/*", "application/x-subrip", "application/octet-stream")
-                    )
-                }
+                TrackManager.showSubtitleTrackSheet(
+                    context = this,
+                    player = player,
+                    hasExternalSub = externalSubOriginalUri != null,
+                    currentSubDelayMs = externalSubDelayMs,
+                    onSubSizeSelected = { fraction ->
+                        binding.exoPlayerView.subtitleView?.setFractionalTextSize(fraction)
+                    },
+                    onSubDelayAdjusted = { newDelayMs ->
+                        externalSubDelayMs = newDelayMs
+                        externalSubOriginalUri?.let { uri ->
+                            attachExternalSubtitle(uri, newDelayMs)
+                        }
+                    },
+                    onLoadExternalSubtitle = {
+                        pickExternalSubLauncher.launch(
+                            arrayOf("text/*", "application/x-subrip", "application/octet-stream")
+                        )
+                    }
+                )
             }
         }
 
         val syncAction = View.OnClickListener {
             scheduleVlcAutoHide()
             if (isHost) {
-                broadcastCurrentState()
-                addSystemMessage("Broadcasted exact timestamp to room.")
+                broadcastCurrentState(bumpEpoch = true)
+                addSystemMessage("Synced everyone to your exact frame.")
                 Toast.makeText(this, "Synced room to your timestamp", Toast.LENGTH_SHORT).show()
             } else {
                 val state = latestRemoteState
                 if (state != null) {
                     applyRemoteState(state, forceSeek = true)
-                    addSystemMessage("Force-synced to host.")
+                    addSystemMessage("Force-synced to Host.")
                 } else {
-                    Toast.makeText(this, "Waiting for host playback state...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Waiting for Host playback state...", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -713,7 +851,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnAspect.setOnClickListener(cycleAspect)
         binding.btnVlcAspect.setOnClickListener(cycleAspect)
 
+        // Strict Host-only VLC Transport Controls
         binding.btnVlcPlayPause.setOnClickListener {
+            if (!isHost && activeSourceType != SourceType.LOCAL) {
+                Toast.makeText(this, "Only Host can pause or resume", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val player = exoPlayer ?: return@setOnClickListener
             if (player.isPlaying) player.pause() else player.play()
             updateVlcPlayPauseIcon()
@@ -753,36 +896,61 @@ class MainActivity : AppCompatActivity() {
             binding.btnVlcToggleTicker.setTextColor(
                 Color.parseColor(if (fullscreenTickerEnabled) "#22C55E" else "#94A3B8")
             )
-            if (!fullscreenTickerEnabled) {
-                binding.marqueeOverlay.removeAllViews()
-            }
+            if (!fullscreenTickerEnabled) binding.marqueeOverlay.removeAllViews()
             scheduleVlcAutoHide()
         }
 
         binding.vlcSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
+                if (fromUser && (isHost || activeSourceType == SourceType.LOCAL)) {
                     val dur = exoPlayer?.duration?.takeIf { it > 0 } ?: return
-                    val previewMs = (dur * progress) / 1000L
-                    binding.tvVlcCurrentTime.text = formatTime(previewMs)
+                    binding.tvVlcCurrentTime.text = formatTime((dur * progress) / 1000L)
                 }
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                if (!isHost && activeSourceType != SourceType.LOCAL) return
                 isUserSeeking = true
                 mainHandler.removeCallbacks(hideVlcHudRunnable)
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (!isHost && activeSourceType != SourceType.LOCAL) return
                 isUserSeeking = false
                 val dur = exoPlayer?.duration?.takeIf { it > 0 } ?: return
                 val target = (dur * (seekBar?.progress ?: 0)) / 1000L
                 exoPlayer?.seekTo(target)
-                if (isHost) broadcastCurrentState()
+                if (isHost) broadcastCurrentState(bumpEpoch = true)
                 scheduleVlcAutoHide()
             }
         })
 
+        // Portrait + Fullscreen VLC + Fullscreen YouTube Emojis
+        fun bindEmoji(view: View, emoji: String) {
+            view.setOnClickListener {
+                sendReaction(emoji)
+                if (vlcControlsVisible) scheduleVlcAutoHide()
+            }
+        }
+        bindEmoji(binding.reactFire, "🔥")
+        bindEmoji(binding.reactLaugh, "😂")
+        bindEmoji(binding.reactShock, "😱")
+        bindEmoji(binding.reactHeart, "❤️")
+        bindEmoji(binding.reactClap, "👏")
+
+        bindEmoji(binding.fsReactFire, "🔥")
+        bindEmoji(binding.fsReactLaugh, "😂")
+        bindEmoji(binding.fsReactShock, "😱")
+        bindEmoji(binding.fsReactHeart, "❤️")
+        bindEmoji(binding.fsReactClap, "👏")
+
+        bindEmoji(binding.ytReactFire, "🔥")
+        bindEmoji(binding.ytReactLaugh, "😂")
+        bindEmoji(binding.ytReactShock, "😱")
+        bindEmoji(binding.ytReactHeart, "❤️")
+        bindEmoji(binding.ytReactClap, "👏")
+
+        // Rich Chat: Text + Photo/Video Attach + Voice Message Mic
         binding.btnSendChat.setOnClickListener { sendChatMessage() }
         binding.etChatInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -791,22 +959,347 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        binding.reactFire.setOnClickListener { sendReaction("🔥") }
-        binding.reactLaugh.setOnClickListener { sendReaction("😂") }
-        binding.reactShock.setOnClickListener { sendReaction("😱") }
-        binding.reactHeart.setOnClickListener { sendReaction("❤️") }
-        binding.reactClap.setOnClickListener { sendReaction("👏") }
+        binding.btnAttachMedia.setOnClickListener {
+            val choices = arrayOf("📷 Send Photo", "🎬 Send Video Clip (max 25 MB)")
+            AlertDialog.Builder(this)
+                .setTitle("Share in Room Chat")
+                .setItems(choices) { _, which ->
+                    if (which == 0) pickChatImageLauncher.launch(arrayOf("image/*"))
+                    else pickChatVideoLauncher.launch(arrayOf("video/*"))
+                }
+                .show()
+        }
+
+        binding.btnVoiceMic.setOnClickListener {
+            if (isRecordingVoice) {
+                stopAndSendVoiceRecording()
+            } else {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) startVoiceRecording()
+                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+
+        binding.btnCancelVoice.setOnClickListener { cancelVoiceRecording() }
+        binding.btnSendVoiceNow.setOnClickListener { stopAndSendVoiceRecording() }
     }
+
+    // ===================== VOICE RECORDING & PLAYBACK =====================
+
+    private fun startVoiceRecording() {
+        try {
+            val out = File(cacheDir, "voice_${System.currentTimeMillis()}.m4a")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            rec.apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioSamplingRate(22050)
+                setAudioEncodingBitRate(24000)
+                setOutputFile(out.absolutePath)
+                prepare()
+                start()
+            }
+            mediaRecorder = rec
+            voiceOutputFile = out
+            isRecordingVoice = true
+            voiceRecordStartMs = System.currentTimeMillis()
+            binding.voiceRecordingBar.visibility = View.VISIBLE
+            binding.btnVoiceMic.text = "⏹"
+            mainHandler.post(voiceTimerUpdater)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Mic error: ${e.message}", Toast.LENGTH_SHORT).show()
+            cancelVoiceRecording()
+        }
+    }
+
+    private fun cancelVoiceRecording() {
+        isRecordingVoice = false
+        mainHandler.removeCallbacks(voiceTimerUpdater)
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+        voiceOutputFile?.delete()
+        voiceOutputFile = null
+        binding.voiceRecordingBar.visibility = View.GONE
+        binding.btnVoiceMic.text = "🎤"
+    }
+
+    private fun stopAndSendVoiceRecording() {
+        if (!isRecordingVoice) return
+        isRecordingVoice = false
+        mainHandler.removeCallbacks(voiceTimerUpdater)
+        val durationSec = ((System.currentTimeMillis() - voiceRecordStartMs) / 1000L).toInt().coerceAtLeast(1)
+        val file = voiceOutputFile
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+        binding.voiceRecordingBar.visibility = View.GONE
+        binding.btnVoiceMic.text = "🎤"
+
+        if (file == null || !file.exists() || file.length() < 400L) {
+            Toast.makeText(this, "Voice recording too short", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val durLabel = String.format(Locale.US, "%d:%02d", durationSec / 60, durationSec % 60)
+        showUploadStatus("Sending voice message ($durLabel)...")
+        bgExecutor.execute {
+            val url = ChatMediaUploader.uploadFile(file, "audio/mp4", allowInlineFallback = true)
+            runOnUiThread {
+                hideUploadStatus()
+                if (url == null) {
+                    Toast.makeText(this, "Failed to send voice note", Toast.LENGTH_SHORT).show()
+                } else {
+                    val msg = ChatMessage(
+                        senderId = myUserId,
+                        senderName = myDisplayName,
+                        isHost = isHost,
+                        text = "Voice message ($durLabel)",
+                        timestampMs = System.currentTimeMillis(),
+                        mediaType = "VOICE",
+                        mediaUrl = url,
+                        mediaMeta = durLabel
+                    )
+                    syncClient?.publishChat(msg.toJson())
+                }
+            }
+        }
+    }
+
+    private fun toggleVoiceMessagePlayback(msg: ChatMessage, position: Int) {
+        if (chatAdapter.playingVoiceIndex == position) {
+            stopVoicePlayer()
+            return
+        }
+        stopVoicePlayer()
+        chatAdapter.playingVoiceIndex = position
+
+        bgExecutor.execute {
+            try {
+                val playPath = if (msg.mediaUrl.startsWith("b64://")) {
+                    val raw = Base64.decode(msg.mediaUrl.substringAfter(";"), Base64.DEFAULT)
+                    val tmp = File(cacheDir, "play_voice_${System.currentTimeMillis()}.m4a")
+                    tmp.writeBytes(raw)
+                    tmp.absolutePath
+                } else {
+                    msg.mediaUrl
+                }
+
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(playPath)
+                    setOnCompletionListener {
+                        runOnUiThread { stopVoicePlayer() }
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        runOnUiThread {
+                            stopVoicePlayer()
+                            Toast.makeText(this@MainActivity, "Could not play voice note", Toast.LENGTH_SHORT).show()
+                        }
+                        true
+                    }
+                    prepare()
+                    start()
+                }
+                voicePlayer = mp
+            } catch (_: Exception) {
+                runOnUiThread {
+                    stopVoicePlayer()
+                    Toast.makeText(this, "Voice playback failed", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun stopVoicePlayer() {
+        try {
+            voicePlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            voicePlayer?.release()
+        } catch (_: Exception) {}
+        voicePlayer = null
+        chatAdapter.playingVoiceIndex = -1
+    }
+
+    // ===================== CHAT PHOTO & VIDEO SHARING =====================
+
+    private fun uploadAndSendChatImage(uri: Uri) {
+        showUploadStatus("Compressing & sending photo...")
+        bgExecutor.execute {
+            val jpg = ChatMediaUploader.compressImageToCache(this, uri)
+            val url = if (jpg != null) {
+                ChatMediaUploader.uploadFile(jpg, "image/jpeg", allowInlineFallback = true)
+            } else null
+
+            runOnUiThread {
+                hideUploadStatus()
+                if (url == null) {
+                    Toast.makeText(this, "Photo upload failed", Toast.LENGTH_SHORT).show()
+                } else {
+                    val msg = ChatMessage(
+                        senderId = myUserId,
+                        senderName = myDisplayName,
+                        isHost = isHost,
+                        text = "",
+                        timestampMs = System.currentTimeMillis(),
+                        mediaType = "IMAGE",
+                        mediaUrl = url,
+                        mediaMeta = "Photo"
+                    )
+                    syncClient?.publishChat(msg.toJson())
+                }
+            }
+        }
+    }
+
+    private fun uploadAndSendChatVideo(uri: Uri) {
+        showUploadStatus("Uploading video clip (max 25 MB)...")
+        bgExecutor.execute {
+            val maxBytes = 25L * 1024L * 1024L
+            val vid = ChatMediaUploader.copyUriToCache(this, uri, "mp4", maxBytes)
+            if (vid == null) {
+                runOnUiThread {
+                    hideUploadStatus()
+                    Toast.makeText(this, "Video must be 25 MB or smaller for room chat", Toast.LENGTH_LONG).show()
+                }
+                return@execute
+            }
+            val mbLabel = String.format(Locale.US, "%.1f MB", vid.length() / (1024f * 1024f))
+            val url = ChatMediaUploader.uploadFile(vid, "video/mp4", allowInlineFallback = false)
+
+            runOnUiThread {
+                hideUploadStatus()
+                if (url == null) {
+                    Toast.makeText(this, "Video upload failed. Check internet connection.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val msg = ChatMessage(
+                        senderId = myUserId,
+                        senderName = myDisplayName,
+                        isHost = isHost,
+                        text = "",
+                        timestampMs = System.currentTimeMillis(),
+                        mediaType = "VIDEO",
+                        mediaUrl = url,
+                        mediaMeta = mbLabel
+                    )
+                    syncClient?.publishChat(msg.toJson())
+                }
+            }
+        }
+    }
+
+    private fun openChatImageDialog(msg: ChatMessage) {
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val iv = ImageView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setOnClickListener { dialog.dismiss() }
+        }
+        dialog.setContentView(iv)
+        dialog.show()
+
+        bgExecutor.execute {
+            val bmp = try {
+                if (msg.mediaUrl.startsWith("b64://")) {
+                    val b = Base64.decode(msg.mediaUrl.substringAfter(";"), Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(b, 0, b.size)
+                } else {
+                    val client = OkHttpClient()
+                    client.newCall(Request.Builder().url(msg.mediaUrl).build()).execute().use { r ->
+                        r.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread { if (bmp != null) iv.setImageBitmap(bmp) }
+        }
+    }
+
+    private fun openChatVideoDialog(msg: ChatMessage) {
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val container = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val popupPlayer = ExoPlayer.Builder(this).build()
+        val pv = PlayerView(this).apply {
+            player = popupPlayer
+            useController = true
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕ Close"
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_status_pill)
+            setPadding(30, 14, 30, 14)
+            setOnClickListener { dialog.dismiss() }
+        }
+        container.addView(
+            pv,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        container.addView(
+            closeBtn,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply { setMargins(24, 36, 24, 24) }
+        )
+        dialog.setContentView(container)
+        dialog.setOnDismissListener { popupPlayer.release() }
+        dialog.show()
+
+        popupPlayer.setMediaItem(MediaItem.fromUri(msg.mediaUrl))
+        popupPlayer.prepare()
+        popupPlayer.playWhenReady = true
+    }
+
+    private fun showUploadStatus(label: String) {
+        binding.tvUploadProgress.text = label
+        binding.tvUploadProgress.visibility = View.VISIBLE
+    }
+
+    private fun hideUploadStatus() {
+        binding.tvUploadProgress.visibility = View.GONE
+    }
+
+    // ===================== ROOM & SYNC ENGINE =====================
 
     private fun enterRoom(code: String, host: Boolean) {
         currentRoomCode = code
         isHost = host
+        hostSeekEpoch = 0
+        lastAppliedSeekEpoch = -1
         chatAdapter.clear()
 
         binding.lobbyContainer.visibility = View.GONE
         binding.roomContainer.visibility = View.VISIBLE
         binding.tvRoomTitle.text = "ROOM • $code  (${if (host) "HOST" else "GUEST"})"
         updateSyncPill("Connecting to Global Sync...", "#F59E0B")
+        applyHostPermissionUI()
         ViewCompat.requestApplyInsets(binding.rootContainer)
 
         syncClient?.stop()
@@ -828,9 +1321,7 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onDisconnected = { reason ->
-                runOnUiThread {
-                    updateSyncPill("Reconnecting ($reason)...", "#F59E0B")
-                }
+                runOnUiThread { updateSyncPill("Reconnecting ($reason)...", "#F59E0B") }
             },
             onStateReceived = { json ->
                 val state = RoomState.fromJson(json) ?: return@MqttSyncClient
@@ -855,12 +1346,14 @@ class MainActivity : AppCompatActivity() {
 
         mainHandler.removeCallbacks(hostHeartbeat)
         if (isHost) {
-            mainHandler.postDelayed(hostHeartbeat, 3000L)
+            mainHandler.postDelayed(hostHeartbeat, 2000L)
         }
     }
 
     private fun leaveRoom() {
         setFullscreenMode(false)
+        cancelVoiceRecording()
+        stopVoicePlayer()
         mainHandler.removeCallbacks(hostHeartbeat)
         syncClient?.stop()
         syncClient = null
@@ -870,6 +1363,8 @@ class MainActivity : AppCompatActivity() {
         activeSourceType = SourceType.NONE
         activeRawInput = ""
         activePlayableUrlOrId = ""
+        externalSubOriginalUri = null
+        externalSubDelayMs = 0L
         latestRemoteState = null
         vlcScreenLocked = false
         hideVlcControls()
@@ -892,8 +1387,11 @@ class MainActivity : AppCompatActivity() {
         activeRawInput = media.rawInput
         activePlayableUrlOrId = media.playableUrlOrId
         activeLocalUri = null
+        externalSubOriginalUri = null
+        externalSubDelayMs = 0L
         binding.emptyStageOverlay.visibility = View.GONE
         binding.tvVlcTitle.text = media.displayTitle
+        applyHostPermissionUI()
 
         if (media.sourceType == SourceType.YOUTUBE) {
             exoPlayer?.pause()
@@ -915,7 +1413,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             youtubePlayer?.pause()
             binding.youtubePlayerView.visibility = View.GONE
-            binding.btnYtExitFullscreen.visibility = View.GONE
+            binding.ytFullscreenBar.visibility = View.GONE
             binding.exoPlayerView.visibility = View.VISIBLE
             binding.vlcGestureSurface.visibility = View.VISIBLE
 
@@ -930,14 +1428,8 @@ class MainActivity : AppCompatActivity() {
 
         addSystemMessage("Loaded: ${media.displayTitle}")
 
-        if (shouldBroadcast) {
-            if (!isHost) {
-                isHost = true
-                binding.tvRoomTitle.text = "ROOM • $currentRoomCode  (HOST)"
-                mainHandler.removeCallbacks(hostHeartbeat)
-                mainHandler.postDelayed(hostHeartbeat, 3000L)
-            }
-            broadcastCurrentState()
+        if (shouldBroadcast && isHost) {
+            broadcastCurrentState(bumpEpoch = true)
         }
     }
 
@@ -946,12 +1438,15 @@ class MainActivity : AppCompatActivity() {
         activeLocalUri = uri
         activePlayableUrlOrId = uri.toString()
         activeRawInput = uri.toString()
+        externalSubOriginalUri = null
+        externalSubDelayMs = 0L
         binding.emptyStageOverlay.visibility = View.GONE
         binding.tvVlcTitle.text = "Local Movie"
         youtubePlayer?.pause()
         binding.youtubePlayerView.visibility = View.GONE
         binding.exoPlayerView.visibility = View.VISIBLE
         binding.vlcGestureSurface.visibility = View.VISIBLE
+        applyHostPermissionUI()
 
         val item = MediaItem.fromUri(uri)
         exoPlayer?.apply {
@@ -963,7 +1458,7 @@ class MainActivity : AppCompatActivity() {
         addSystemMessage("Loaded local video file (VLC controls + multi-audio active).")
     }
 
-    private fun attachExternalSubtitle(subUri: Uri) {
+    private fun attachExternalSubtitle(originalSubUri: Uri, offsetMs: Long) {
         val player = exoPlayer ?: return
         val currentUrl = if (activeSourceType == SourceType.LOCAL) {
             activeLocalUri?.toString()
@@ -971,40 +1466,46 @@ class MainActivity : AppCompatActivity() {
             activePlayableUrlOrId
         } ?: return
 
-        val path = subUri.toString().lowercase()
-        val mime = when {
-            path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
-            path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
-            else -> MimeTypes.APPLICATION_SUBRIP
+        bgExecutor.execute {
+            val shiftedUri = SubtitleSyncHelper.createShiftedCopy(this, originalSubUri, offsetMs) ?: originalSubUri
+            val path = shiftedUri.toString().lowercase()
+            val mime = when {
+                path.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+                path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(shiftedUri)
+                .setMimeType(mime)
+                .setLanguage("ext")
+                .setLabel(if (offsetMs == 0L) "External Subtitle" else "External (${offsetMs / 1000f}s)")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+
+            runOnUiThread {
+                val savedPos = player.currentPosition
+                val wasPlaying = player.playWhenReady
+
+                val newItem = MediaItem.Builder()
+                    .setUri(currentUrl)
+                    .setSubtitleConfigurations(listOf(subConfig))
+                    .build()
+
+                player.trackSelectionParameters = player.trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .build()
+
+                player.setMediaItem(newItem, savedPos)
+                player.prepare()
+                player.playWhenReady = wasPlaying
+            }
         }
-
-        val subConfig = MediaItem.SubtitleConfiguration.Builder(subUri)
-            .setMimeType(mime)
-            .setLanguage("ext")
-            .setLabel("External Subtitle")
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .build()
-
-        val savedPos = player.currentPosition
-        val wasPlaying = player.playWhenReady
-
-        val newItem = MediaItem.Builder()
-            .setUri(currentUrl)
-            .setSubtitleConfigurations(listOf(subConfig))
-            .build()
-
-        player.trackSelectionParameters = player.trackSelectionParameters
-            .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .build()
-
-        player.setMediaItem(newItem, savedPos)
-        player.prepare()
-        player.playWhenReady = wasPlaying
-        addSystemMessage("Attached your personal external subtitle file.")
     }
 
-    private fun broadcastCurrentState() {
+    private fun broadcastCurrentState(bumpEpoch: Boolean) {
+        if (!isHost) return
+        if (bumpEpoch) hostSeekEpoch++
         val posMs = when (activeSourceType) {
             SourceType.YOUTUBE -> (ytCurrentSecond * 1000f).toLong()
             SourceType.DRIVE, SourceType.DIRECT -> exoPlayer?.currentPosition ?: 0L
@@ -1022,35 +1523,47 @@ class MainActivity : AppCompatActivity() {
             positionMs = posMs,
             updatedAtMs = System.currentTimeMillis(),
             hostId = myUserId,
-            hostName = myDisplayName
+            hostName = myDisplayName,
+            seekEpoch = hostSeekEpoch
         )
         syncClient?.publishState(state.toJson())
     }
 
+    /**
+     * Buffer-aware butter-smooth guest sync:
+     * - Always mirrors Host's movie & play/pause state
+     * - Uses pitch-preserved micro-speed glide (0.96x–1.04x) for drift under 3s so it NEVER forces rebuffering
+     * - Only hard-seeks on explicit Host jumps (seekEpoch change), >3s drift, or manual Sync Now
+     */
     private fun applyRemoteState(state: RoomState, forceSeek: Boolean) {
         if (state.sourceType == SourceType.NONE || state.mediaRaw.isBlank()) return
         suppressSyncBroadcast = true
         try {
             val now = System.currentTimeMillis()
-            val networkLagMs = if (state.isPlaying) (now - state.updatedAtMs).coerceIn(0L, 15_000L) else 0L
+            val networkLagMs = if (state.isPlaying) (now - state.updatedAtMs).coerceIn(0L, 12_000L) else 0L
             val targetPosMs = (state.positionMs + networkLagMs).coerceAtLeast(0L)
 
+            // Auto-load Host's movie immediately
             if (state.mediaRaw != activeRawInput || state.sourceType != activeSourceType) {
+                lastAppliedSeekEpoch = state.seekEpoch
                 val apiKey = prefs.getString("drive_api_key", "") ?: ""
                 val resolved = MediaResolver.resolve(state.mediaRaw, apiKey) ?: ResolvedMedia(
                     sourceType = state.sourceType,
                     rawInput = state.mediaRaw,
                     playableUrlOrId = state.playableUrlOrId,
-                    displayTitle = "Synced Video"
+                    displayTitle = "Host Movie"
                 )
                 loadMedia(resolved, startPosMs = targetPosMs, autoPlay = state.isPlaying, shouldBroadcast = false)
-                updateSyncPill("SYNCED TO ${state.hostName.uppercase()}", "#22C55E")
+                updateSyncPill("WATCHING WITH ${state.hostName.uppercase()}", "#22C55E")
                 return
             }
 
+            val hostJumped = state.seekEpoch != lastAppliedSeekEpoch
+            if (hostJumped) lastAppliedSeekEpoch = state.seekEpoch
+
             if (state.sourceType == SourceType.YOUTUBE) {
                 val driftMs = targetPosMs - (ytCurrentSecond * 1000f).toLong()
-                if (forceSeek || abs(driftMs) > 1500L) {
+                if (forceSeek || hostJumped || abs(driftMs) > 2200L) {
                     youtubePlayer?.seekTo(targetPosMs / 1000f)
                 }
                 if (state.isPlaying && !ytIsPlaying) youtubePlayer?.play()
@@ -1059,31 +1572,43 @@ class MainActivity : AppCompatActivity() {
                 updateSyncPill("SYNCED (YT • ${abs(driftMs)}ms)", "#22C55E")
             } else {
                 val player = exoPlayer ?: return
+                if (player.playWhenReady != state.isPlaying) {
+                    player.playWhenReady = state.isPlaying
+                }
+
+                // Never fight ExoPlayer while initial buffer is filling unless Host jumped
+                if (player.playbackState == Player.STATE_BUFFERING && !forceSeek && !hostJumped) {
+                    updateSyncPill("BUFFERING SMOOTH STREAM...", "#F59E0B")
+                    return
+                }
+
                 val driftMs = targetPosMs - player.currentPosition
                 when {
-                    forceSeek || abs(driftMs) > 1500L -> {
+                    forceSeek || hostJumped || abs(driftMs) > 3000L -> {
                         player.playbackParameters = PlaybackParameters(1.0f)
                         player.seekTo(targetPosMs)
-                        updateSyncPill("RESYNCED (${abs(driftMs)}ms)", "#22D3EE")
+                        updateSyncPill("LOCKED TO HOST", "#22D3EE")
                     }
-                    abs(driftMs) in 400L..1500L && state.isPlaying -> {
-                        val nudge = if (driftMs > 0) 1.05f else 0.95f
-                        player.playbackParameters = PlaybackParameters(nudge)
-                        updateSyncPill("SMOOTH SYNC (${driftMs}ms)", "#F59E0B")
+                    abs(driftMs) in 300L..3000L && state.isPlaying -> {
+                        val speed = if (driftMs > 0) 1.04f else 0.96f
+                        if (player.playbackParameters.speed != speed) {
+                            player.playbackParameters = PlaybackParameters(speed)
+                        }
+                        updateSyncPill("SMOOTH GLIDE SYNC (${abs(driftMs)}ms)", "#22C55E")
                     }
                     else -> {
                         if (player.playbackParameters.speed != 1.0f) {
                             player.playbackParameters = PlaybackParameters(1.0f)
                         }
-                        updateSyncPill("LOCKED SYNC (${abs(driftMs)}ms)", "#22C55E")
+                        updateSyncPill(
+                            if (state.isPlaying) "BUTTER SYNC (${abs(driftMs)}ms)" else "PAUSED BY HOST",
+                            "#22C55E"
+                        )
                     }
-                }
-                if (player.playWhenReady != state.isPlaying) {
-                    player.playWhenReady = state.isPlaying
                 }
             }
         } finally {
-            mainHandler.postDelayed({ suppressSyncBroadcast = false }, 350L)
+            mainHandler.postDelayed({ suppressSyncBroadcast = false }, 300L)
         }
     }
 
@@ -1107,7 +1632,7 @@ class MainActivity : AppCompatActivity() {
             binding.topHeaderBar.visibility = View.GONE
             binding.lowerPanel.visibility = View.GONE
             hideVlcControls()
-            binding.btnYtExitFullscreen.visibility =
+            binding.ytFullscreenBar.visibility =
                 if (activeSourceType == SourceType.YOUTUBE) View.VISIBLE else View.GONE
 
             binding.playerStage.layoutParams = LinearLayout.LayoutParams(
@@ -1121,7 +1646,7 @@ class MainActivity : AppCompatActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             binding.topHeaderBar.visibility = View.VISIBLE
             binding.lowerPanel.visibility = View.VISIBLE
-            binding.btnYtExitFullscreen.visibility = View.GONE
+            binding.ytFullscreenBar.visibility = View.GONE
             binding.marqueeOverlay.removeAllViews()
             hideVlcControls()
 
@@ -1154,23 +1679,26 @@ class MainActivity : AppCompatActivity() {
         val containerWidth = container.width.takeIf { it > 0 }
             ?: resources.displayMetrics.widthPixels
 
+        val previewText = when (msg.mediaType) {
+            "VOICE" -> "🎤 Sent a voice message (${msg.mediaMeta})"
+            "IMAGE" -> "📷 Sent a photo"
+            "VIDEO" -> "🎬 Sent a video (${msg.mediaMeta})"
+            else -> msg.text
+        }
+
         val colorHex = tickerPalette[abs(msg.senderName.hashCode()) % tickerPalette.size]
         val styled = SpannableStringBuilder().apply {
             val prefix = "${msg.senderName}: "
             append(prefix)
             setSpan(
                 ForegroundColorSpan(Color.parseColor(colorHex)),
-                0,
-                prefix.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
             setSpan(
                 StyleSpan(Typeface.BOLD),
-                0,
-                prefix.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            append(msg.text)
+            append(previewText)
         }
 
         val density = resources.displayMetrics.density
@@ -1225,7 +1753,7 @@ class MainActivity : AppCompatActivity() {
     private fun spawnFloatingReaction(emoji: String) {
         val tv = TextView(this).apply {
             text = emoji
-            textSize = 28f
+            textSize = if (isFullscreen) 34f else 28f
             alpha = 1f
         }
         val params = FrameLayout.LayoutParams(
@@ -1233,16 +1761,16 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END
         ).apply {
-            marginEnd = (24..140).random()
-            bottomMargin = 20
+            marginEnd = (24..180).random()
+            bottomMargin = 24
         }
         binding.reactionOverlay.addView(tv, params)
         tv.animate()
-            .translationY(-320f)
+            .translationY(if (isFullscreen) -460f else -320f)
             .alpha(0f)
-            .scaleX(1.4f)
-            .scaleY(1.4f)
-            .setDuration(1400L)
+            .scaleX(1.45f)
+            .scaleY(1.45f)
+            .setDuration(1500L)
             .withEndAction { binding.reactionOverlay.removeView(tv) }
             .start()
     }
@@ -1300,6 +1828,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        cancelVoiceRecording()
+        stopVoicePlayer()
         mainHandler.removeCallbacksAndMessages(null)
         syncClient?.stop()
         exoPlayer?.release()
