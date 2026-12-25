@@ -241,6 +241,10 @@ class MainActivity : AppCompatActivity() {
         else Toast.makeText(this, "Microphone permission is required for voice messages", Toast.LENGTH_SHORT).show()
     }
 
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -260,7 +264,10 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
 
         mainHandler.post(vlcProgressUpdater)
-        handleDeepLink(intent)
+        val openedViaDeepLink = handleDeepLink(intent)
+        if (!openedViaDeepLink) {
+            restoreSavedRoomSession()
+        }
     }
 
     private fun setupEdgeToEdgeInsets() {
@@ -304,15 +311,49 @@ class MainActivity : AppCompatActivity() {
         handleDeepLink(intent)
     }
 
-    private fun handleDeepLink(intent: Intent?) {
-        val data = intent?.data ?: return
+    private fun handleDeepLink(intent: Intent?): Boolean {
+        val data = intent?.data ?: return false
         if (data.scheme == "cinesync" && data.host == "room") {
             val code = data.pathSegments.firstOrNull()?.uppercase()?.trim()
             if (!code.isNullOrEmpty()) {
+                if (code == currentRoomCode && binding.roomContainer.visibility == View.VISIBLE) {
+                    return true
+                }
                 binding.etRoomCode.setText(code)
                 enterRoom(code, host = false)
+                return true
             }
         }
+        return false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (currentRoomCode.isNotEmpty()) {
+            syncClient?.ensureAlive()
+            if (!isHost) {
+                latestRemoteState?.let { applyRemoteState(it, forceSeek = false) }
+            }
+            if (isFullscreen) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveRoomSession()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        saveRoomSession()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        saveRoomSession()
+        super.onSaveInstanceState(outState)
     }
 
     private fun setupChatRecycler() {
@@ -1327,6 +1368,17 @@ class MainActivity : AppCompatActivity() {
         lastAppliedSeekEpoch = -1
         chatAdapter.clear()
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        RoomKeepAliveService.start(this, code, host)
+        saveRoomSession()
+
         binding.lobbyContainer.visibility = View.GONE
         binding.roomContainer.visibility = View.VISIBLE
         binding.tvRoomTitle.text = "ROOM • $code  (${if (host) "HOST" else "GUEST"})"
@@ -1383,6 +1435,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun leaveRoom() {
+        clearRoomSession()
+        RoomKeepAliveService.stop(this)
+        currentRoomCode = ""
         setFullscreenMode(false)
         cancelVoiceRecording()
         stopVoicePlayer()
@@ -1459,6 +1514,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         addSystemMessage("Loaded: ${media.displayTitle}")
+        saveRoomSession()
 
         if (shouldBroadcast && isHost) {
             broadcastCurrentState(bumpEpoch = true)
@@ -1858,7 +1914,85 @@ class MainActivity : AppCompatActivity() {
         return (1..6).map { chars.random() }.joinToString("")
     }
 
+    private fun saveRoomSession() {
+        if (currentRoomCode.isBlank()) return
+        val posMs = when (activeSourceType) {
+            SourceType.YOUTUBE -> (ytCurrentSecond * 1000f).toLong()
+            SourceType.DRIVE, SourceType.DIRECT, SourceType.LOCAL -> exoPlayer?.currentPosition ?: 0L
+            SourceType.NONE -> 0L
+        }
+        val playing = when (activeSourceType) {
+            SourceType.YOUTUBE -> ytIsPlaying
+            else -> exoPlayer?.playWhenReady == true
+        }
+        prefs.edit()
+            .putBoolean("session_in_room", true)
+            .putString("session_room_code", currentRoomCode)
+            .putBoolean("session_is_host", isHost)
+            .putString("session_source_type", activeSourceType.name)
+            .putString("session_media_raw", activeRawInput)
+            .putLong("session_pos_ms", posMs)
+            .putBoolean("session_was_playing", playing)
+            .putLong("session_saved_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun clearRoomSession() {
+        prefs.edit()
+            .putBoolean("session_in_room", false)
+            .remove("session_room_code")
+            .remove("session_media_raw")
+            .remove("session_pos_ms")
+            .apply()
+    }
+
+    private fun restoreSavedRoomSession() {
+        if (!prefs.getBoolean("session_in_room", false)) return
+        val savedAt = prefs.getLong("session_saved_at", 0L)
+        if (System.currentTimeMillis() - savedAt > 6 * 3_600_000L) {
+            clearRoomSession()
+            return
+        }
+        val code = prefs.getString("session_room_code", "")?.trim().orEmpty()
+        if (code.length < 4) return
+
+        val wasHost = prefs.getBoolean("session_is_host", false)
+        val rawMedia = prefs.getString("session_media_raw", "").orEmpty()
+        val savedSource = prefs.getString("session_source_type", "NONE").orEmpty()
+        val savedPosMs = prefs.getLong("session_pos_ms", 0L)
+        val wasPlaying = prefs.getBoolean("session_was_playing", false)
+
+        enterRoom(code, host = wasHost)
+        addSystemMessage("Restored your active room session.")
+
+        if (rawMedia.isNotBlank() && savedSource != "NONE") {
+            if (savedSource == SourceType.LOCAL.name) {
+                try {
+                    loadLocalVideo(Uri.parse(rawMedia))
+                    if (savedPosMs > 0L) exoPlayer?.seekTo(savedPosMs)
+                    exoPlayer?.playWhenReady = wasPlaying
+                } catch (_: Exception) {}
+            } else {
+                val apiKey = prefs.getString("drive_api_key", "") ?: ""
+                val resolved = MediaResolver.resolve(rawMedia, apiKey)
+                if (resolved != null) {
+                    binding.etMediaUrl.setText(rawMedia)
+                    loadMedia(
+                        media = resolved,
+                        startPosMs = savedPosMs,
+                        autoPlay = wasPlaying,
+                        shouldBroadcast = false
+                    )
+                }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        saveRoomSession()
+        if (isFinishing && currentRoomCode.isBlank()) {
+            RoomKeepAliveService.stop(this)
+        }
         super.onDestroy()
         cancelVoiceRecording()
         stopVoicePlayer()

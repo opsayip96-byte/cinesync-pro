@@ -61,6 +61,16 @@ class MqttSyncClient(
     fun publishChat(json: String) = publish(topicChat, json, retain = false)
     fun publishReaction(emoji: String) = publish(topicReact, emoji, retain = false)
 
+    /** Forces a quick keep-alive check when returning from background; triggers fast reconnect if OS froze socket. */
+    fun ensureAlive() {
+        if (!running.get()) return
+        if (connected.get()) {
+            sendPing()
+        } else {
+            closeQuietly()
+        }
+    }
+
     private fun connectionLoop() {
         var backoffMs = 1500L
         while (running.get()) {
