@@ -13,11 +13,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/**
- * Pure-Kotlin MQTT 3.1.1 over TLS (port 8883) client.
- * Zero Android 12+ PendingIntent issues, zero server setup, global reach,
- * and supports retained room state so late joiners auto-sync immediately.
- */
 class MqttSyncClient(
     private val roomCode: String,
     private val onConnected: () -> Unit,
@@ -100,7 +95,6 @@ class MqttSyncClient(
                     if (connected.get()) sendPing()
                 }, 25, 25, TimeUnit.SECONDS)
 
-                // Read loop
                 while (running.get()) {
                     val header = input.readUnsignedByte()
                     val packetType = (header shr 4) and 0x0F
@@ -109,7 +103,7 @@ class MqttSyncClient(
                     val body = ByteArray(length)
                     if (length > 0) readExact(input, body)
 
-                    if (packetType == 3) { // PUBLISH
+                    if (packetType == 3) {
                         handlePublish(body, flags)
                     }
                 }
@@ -173,10 +167,10 @@ class MqttSyncClient(
     private fun sendConnect(out: DataOutputStream) {
         val baos = ByteArrayOutputStream()
         writeUtf8(baos, "MQTT")
-        baos.write(4)    // Protocol Level 4 (MQTT 3.1.1)
-        baos.write(0x02) // Clean Session
+        baos.write(4)
+        baos.write(0x02)
         baos.write(0)
-        baos.write(40)   // Keep Alive 40s
+        baos.write(40)
         writeUtf8(baos, clientId)
         val body = baos.toByteArray()
         synchronized(writeLock) {
@@ -190,10 +184,10 @@ class MqttSyncClient(
     private fun sendSubscribe(out: DataOutputStream, topics: List<String>) {
         val baos = ByteArrayOutputStream()
         baos.write(0x00)
-        baos.write(0x01) // Packet ID = 1
+        baos.write(0x01)
         for (t in topics) {
             writeUtf8(baos, t)
-            baos.write(0x00) // QoS 0
+            baos.write(0x00)
         }
         val body = baos.toByteArray()
         synchronized(writeLock) {

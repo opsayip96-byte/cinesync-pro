@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.TrackSelectionOverride
@@ -48,7 +49,7 @@ object TrackManager {
             subtitle = if (options.isEmpty())
                 "No selectable audio tracks found yet. Wait for video to start."
             else
-                "Switch language or Dolby/DTS/AAC stream instantly",
+                "Personal choice — switch audio language freely on your own device",
             options = options,
             showExternalSubButton = false,
             onExternalSubClick = null
@@ -61,6 +62,7 @@ object TrackManager {
                     TrackSelectionOverride(group.mediaTrackGroup, selected.trackIndex)
                 )
                 .build()
+            Toast.makeText(context, "Audio: ${selected.title}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -73,7 +75,7 @@ object TrackManager {
         showSheet(
             context = context,
             title = "Subtitles",
-            subtitle = "Pick an embedded subtitle track or load a local .SRT / .VTT / .ASS file",
+            subtitle = "Personal choice — pick embedded subtitles or load your own .SRT / .VTT / .ASS",
             options = options,
             showExternalSubButton = true,
             onExternalSubClick = onLoadExternalSubtitle
@@ -84,6 +86,7 @@ object TrackManager {
                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                     .build()
+                Toast.makeText(context, "Subtitles: Off", Toast.LENGTH_SHORT).show()
             } else {
                 val group = selected.group ?: return@showSheet
                 player.trackSelectionParameters = player.trackSelectionParameters
@@ -93,6 +96,7 @@ object TrackManager {
                         TrackSelectionOverride(group.mediaTrackGroup, selected.trackIndex)
                     )
                     .build()
+                Toast.makeText(context, "Subtitles: ${selected.title}", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -135,7 +139,7 @@ object TrackManager {
                 0,
                 TrackOption(
                     title = "Off (No Subtitles)",
-                    meta = "Hide all captions",
+                    meta = "Hide all captions on your device",
                     group = null,
                     trackIndex = -1,
                     isSelected = disabled,

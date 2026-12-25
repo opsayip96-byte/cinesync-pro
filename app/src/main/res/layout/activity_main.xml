@@ -32,8 +32,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:letterSpacing="0.08"
-                    android:text="CINESYNC PRO"
-                    android:textColor="@color/accent_violet"
+                    android:text="CINESYNC PRO • VLC EDITION"
+                    android:textColor="@color/vlc_orange"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -52,15 +52,15 @@
 
             <Space
                 android:layout_width="1dp"
-                android:layout_height="36dp" />
+                android:layout_height="32dp" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Watch Together.
-Cinema Grade."
+VLC Cinema Engine."
                 android:textColor="@color/text_primary"
-                android:textSize="32sp"
+                android:textSize="30sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -68,13 +68,13 @@ Cinema Grade."
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="4dp"
-                android:text="YouTube + Google Drive movies with full Multi-Audio (Dolby/DTS/AAC) &amp; Multi-Subtitle track switching. Zero server setup."
+                android:text="YouTube + Google Drive movies with VLC gesture controls, independent Multi-Audio &amp; Subtitles for every viewer, and floating fullscreen chat."
                 android:textColor="@color/text_secondary"
                 android:textSize="14sp" />
 
             <Space
                 android:layout_width="1dp"
-                android:layout_height="28dp" />
+                android:layout_height="24dp" />
 
             <!-- Profile & Create Room Card -->
             <LinearLayout
@@ -178,13 +178,13 @@ Cinema Grade."
 
             <Space
                 android:layout_width="1dp"
-                android:layout_height="20dp" />
+                android:layout_height="18dp" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="Powered by Media3 ExoPlayer + FFmpeg Audio + YouTube Native IFrame + Global TLS Sync"
+                android:text="Media3 ExoPlayer + FFmpeg Dolby/DTS Audio + VLC Swipe Gestures + Global TLS Sync"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -266,7 +266,7 @@ Cinema Grade."
             android:layout_height="230dp"
             android:background="#000000">
 
-            <!-- Native Media3 ExoPlayer View (Google Drive / Direct / Local) -->
+            <!-- Native Media3 ExoPlayer View (Custom VLC Overlay replaces default controller) -->
             <androidx.media3.ui.PlayerView
                 android:id="@+id/exoPlayerView"
                 android:layout_width="match_parent"
@@ -274,7 +274,7 @@ Cinema Grade."
                 android:visibility="gone"
                 app:show_buffering="when_playing"
                 app:surface_type="surface_view"
-                app:use_controller="true" />
+                app:use_controller="false" />
 
             <!-- Native YouTube IFrame Player View -->
             <com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
@@ -296,8 +296,8 @@ Cinema Grade."
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CINEMA STAGE READY"
-                    android:textColor="@color/accent_violet"
+                    android:text="VLC CINEMA STAGE READY"
+                    android:textColor="@color/vlc_orange"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -312,6 +312,27 @@ or pick a local video file to watch together."
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <!-- VLC Gesture Capture Surface (Active only for ExoPlayer streams) -->
+            <View
+                android:id="@+id/vlcGestureSurface"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone" />
+
+            <!-- Floating Right-to-Left Fullscreen Chat Ticker Layer (Under screen) -->
+            <FrameLayout
+                android:id="@+id/marqueeOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="112dp"
+                android:layout_gravity="bottom"
+                android:layout_marginBottom="8dp"
+                android:clickable="false"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:focusable="false" />
+
             <!-- Floating Reactions Layer -->
             <FrameLayout
                 android:id="@+id/reactionOverlay"
@@ -320,54 +341,310 @@ or pick a local video file to watch together."
                 android:clickable="false"
                 android:focusable="false" />
 
-            <!-- Fullscreen Floating Exit & Track Bar -->
+            <!-- VLC Center Gesture Feedback HUD (Brightness / Volume / Seek Preview) -->
             <LinearLayout
-                android:id="@+id/fullscreenHud"
+                android:id="@+id/vlcGestureHud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_vlc_gesture_hud"
+                android:gravity="center"
+                android:minWidth="126dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="12dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvGestureTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="VOLUME"
+                    android:textColor="@color/vlc_orange"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvGestureValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="75%"
+                    android:textColor="@color/text_primary"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- VLC Screen Unlock Floating Button (Shown on tap when locked) -->
+            <TextView
+                android:id="@+id/btnVlcUnlock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="16dp"
+                android:background="@drawable/bg_status_pill"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="9dp"
+                android:text="🔒 Tap to Unlock"
+                android:textColor="@color/vlc_orange"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <!-- ===================== VLC PLAYER OVERLAY HUD ===================== -->
+            <FrameLayout
+                android:id="@+id/vlcControlsOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone">
+
+                <!-- Top VLC Bar -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top"
+                    android:background="@drawable/bg_vlc_top_scrim"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="18dp">
+
+                    <TextView
+                        android:id="@+id/btnVlcBack"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_status_pill"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="6dp"
+                        android:text="←"
+                        android:textColor="@color/text_primary"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvVlcTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="Google Drive Movie"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnVlcToggleTicker"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/bg_status_pill"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="5dp"
+                        android:text="Chat: ON"
+                        android:textColor="@color/status_green"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnVlcLock"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_status_pill"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="5dp"
+                        android:text="🔒 Lock"
+                        android:textColor="@color/text_primary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Center VLC Transport Controls -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnVlcRew10"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
+                        android:background="@drawable/bg_vlc_circle_btn"
+                        android:gravity="center"
+                        android:text="-10s"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnVlcPlayPause"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_marginHorizontal="24dp"
+                        android:background="@drawable/bg_vlc_play_btn"
+                        android:gravity="center"
+                        android:text="⏸"
+                        android:textColor="@color/text_primary"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnVlcFwd10"
+                        android:layout_width="50dp"
+                        android:layout_height="50dp"
+                        android:background="@drawable/bg_vlc_circle_btn"
+                        android:gravity="center"
+                        android:text="+10s"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Bottom VLC Seekbar + Audio/Subs/Aspect/Fullscreen Row -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:background="@drawable/bg_vlc_bottom_scrim"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="12dp"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvVlcCurrentTime"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="00:00"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <SeekBar
+                            android:id="@+id/vlcSeekBar"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:max="1000"
+                            android:progressBackgroundTint="#55FFFFFF"
+                            android:progressTint="@color/vlc_orange"
+                            android:secondaryProgressTint="#88FFFFFF"
+                            android:thumbTint="@color/vlc_orange" />
+
+                        <TextView
+                            android:id="@+id/tvVlcDuration"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="00:00"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnVlcAudio"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_status_pill"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="5dp"
+                            android:text="Audio"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnVlcSubs"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_status_pill"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="5dp"
+                            android:text="Subs"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnVlcAspect"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_status_pill"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="5dp"
+                            android:text="Fit"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <Space
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/btnVlcSync"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_status_pill"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="5dp"
+                            android:text="Sync"
+                            android:textColor="@color/accent_cyan"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnVlcFullscreen"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_status_pill"
+                            android:paddingHorizontal="11dp"
+                            android:paddingVertical="5dp"
+                            android:text="⛶"
+                            android:textColor="@color/vlc_orange"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+
+            <!-- YouTube Fullscreen Exit Pill -->
+            <TextView
+                android:id="@+id/btnYtExitFullscreen"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|end"
                 android:layout_margin="12dp"
-                android:orientation="horizontal"
-                android:visibility="gone">
-
-                <TextView
-                    android:id="@+id/btnFsAudio"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_status_pill"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
-                    android:text="Audio"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnFsSubs"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_status_pill"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
-                    android:text="Subs"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnExitFullscreen"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_status_pill"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
-                    android:text="Exit Full"
-                    android:textColor="@color/accent_rose"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:background="@drawable/bg_status_pill"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="Exit Full"
+                android:textColor="@color/vlc_orange"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
         </FrameLayout>
 
         <!-- Below-Player Controls & Chat (Hidden in Fullscreen) -->
@@ -378,7 +655,7 @@ or pick a local video file to watch together."
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <!-- Cinema Action Strip (Audio / Subtitles / Aspect / Sync / Fullscreen) -->
+            <!-- Quick Action Strip -->
             <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -391,7 +668,7 @@ or pick a local video file to watch together."
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="12dp"
-                    android:paddingVertical="9dp">
+                    android:paddingVertical="8dp">
 
                     <TextView
                         android:id="@+id/btnAudioTracks"
@@ -453,7 +730,7 @@ or pick a local video file to watch together."
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="7dp"
                         android:text="Fullscreen"
-                        android:textColor="@color/accent_rose"
+                        android:textColor="@color/vlc_orange"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -472,7 +749,7 @@ or pick a local video file to watch together."
                 </LinearLayout>
             </HorizontalScrollView>
 
-            <!-- Media URL Loader Row (YouTube / Google Drive / Direct Link) -->
+            <!-- Media URL Loader Row -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -518,7 +795,7 @@ or pick a local video file to watch together."
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingVertical="6dp">
+                android:paddingVertical="5dp">
 
                 <TextView
                     android:id="@+id/reactFire"
@@ -576,8 +853,9 @@ or pick a local video file to watch together."
                 android:paddingHorizontal="12dp"
                 android:paddingBottom="6dp" />
 
-            <!-- Chat Composer -->
+            <!-- Chat Composer (Inset-protected above 3-button nav bar & keyboard) -->
             <LinearLayout
+                android:id="@+id/chatComposerBar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@color/bg_surface"

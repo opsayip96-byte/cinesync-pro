@@ -27,7 +27,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Choose from embedded streams in this movie file"
+        android:text="Personal selection — only changes audio/subtitles on your device"
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 

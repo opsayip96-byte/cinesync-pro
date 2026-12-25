@@ -15,7 +15,7 @@ class ChatAdapter : RecyclerView.Adapter<ChatAdapter.ChatVH>() {
     private val items = mutableListOf<ChatMessage>()
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val namePalette = listOf(
-        "#A78BFA", "#F472B6", "#38BDF8", "#34D399", "#FBBF24", "#FB7185"
+        "#FF9E2C", "#A78BFA", "#F472B6", "#38BDF8", "#34D399", "#FB7185"
     )
 
     fun addMessage(msg: ChatMessage) {

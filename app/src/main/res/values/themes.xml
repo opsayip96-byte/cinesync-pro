@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.CineSyncPro" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/accent_violet</item>
-        <item name="colorSecondary">@color/accent_rose</item>
+        <item name="colorPrimary">@color/vlc_orange</item>
+        <item name="colorSecondary">@color/accent_violet</item>
         <item name="android:colorBackground">@color/bg_oled</item>
         <item name="colorSurface">@color/bg_surface</item>
         <item name="android:statusBarColor">@color/bg_oled</item>

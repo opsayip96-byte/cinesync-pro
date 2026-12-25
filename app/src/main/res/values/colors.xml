@@ -8,6 +8,8 @@
     <color name="accent_violet">#8B5CF6</color>
     <color name="accent_rose">#EC4899</color>
     <color name="accent_cyan">#22D3EE</color>
+    <color name="vlc_orange">#FF8800</color>
+    <color name="vlc_orange_glow">#44FF8800</color>
     <color name="status_green">#22C55E</color>
     <color name="status_amber">#F59E0B</color>
     <color name="status_red">#EF4444</color>

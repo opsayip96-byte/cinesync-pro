@@ -2,26 +2,40 @@
 
 package com.cinesync.pro
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Typeface
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -39,9 +53,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.activity.OnBackPressedCallback
 import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cinesync.pro.databinding.ActivityMainBinding
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
@@ -49,6 +61,7 @@ import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
 import okhttp3.OkHttpClient
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -58,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private val prefs by lazy { getSharedPreferences("cinesync_pro_prefs", MODE_PRIVATE) }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     // Identity & Room
     private val myUserId = UUID.randomUUID().toString().take(8)
@@ -65,6 +79,23 @@ class MainActivity : AppCompatActivity() {
     private var currentRoomCode = ""
     private var isHost = false
     private var isFullscreen = false
+
+    // VLC Controls & Gesture State
+    private var vlcControlsVisible = false
+    private var vlcScreenLocked = false
+    private var isUserSeeking = false
+    private var fullscreenTickerEnabled = true
+    private var tickerLaneCounter = 0
+
+    private enum class GestureMode { NONE, BRIGHTNESS, VOLUME, SEEK }
+    private var gestureMode = GestureMode.NONE
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private var initialBrightness = 0.5f
+    private var initialVolume = 0
+    private var maxVolume = 15
+    private var initialSeekPosMs = 0L
+    private var pendingSeekTargetMs = -1L
 
     // Media Engines
     private var exoPlayer: ExoPlayer? = null
@@ -83,19 +114,41 @@ class MainActivity : AppCompatActivity() {
     private var latestRemoteState: RoomState? = null
     private var suppressSyncBroadcast = false
 
-    // Aspect ratio cycle
+    // Aspect Ratio Modes (VLC Style)
     private val aspectModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom",
-        AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill"
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill",
+        AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH to "Wide"
     )
     private var aspectIndex = 0
 
     // Networking & Chat
     private var syncClient: MqttSyncClient? = null
     private val chatAdapter = ChatAdapter()
+    private val tickerPalette = listOf(
+        "#FF9E2C", "#38BDF8", "#F472B6", "#34D399", "#A78BFA", "#FBBF24"
+    )
 
-    // Host heartbeat every 3 seconds
+    private val hideVlcHudRunnable = Runnable {
+        hideVlcControls()
+    }
+
+    private val hideUnlockPillRunnable = Runnable {
+        binding.btnVlcUnlock.visibility = View.GONE
+    }
+
+    private val hideGestureHudRunnable = Runnable {
+        binding.vlcGestureHud.visibility = View.GONE
+    }
+
+    private val vlcProgressUpdater = object : Runnable {
+        override fun run() {
+            updateVlcProgressUI()
+            mainHandler.postDelayed(this, 500L)
+        }
+    }
+
     private val hostHeartbeat = object : Runnable {
         override fun run() {
             if (isHost && activeSourceType != SourceType.NONE && activeSourceType != SourceType.LOCAL) {
@@ -105,7 +158,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // SAF Pickers
     private val pickLocalVideoLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -133,25 +185,70 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        setupEdgeToEdgeInsets()
+
         myDisplayName = prefs.getString("display_name", "CineFan") ?: "CineFan"
         binding.etDisplayName.setText(myDisplayName)
 
         setupChatRecycler()
         setupExoPlayer()
         setupYouTubePlayer()
+        setupVlcGestures()
         setupClickListeners()
+        setupBackNavigation()
+
+        mainHandler.post(vlcProgressUpdater)
+        handleDeepLink(intent)
+    }
+
+    /**
+     * Fixes Android 15/16 edge-to-edge overlap so the chat input box NEVER sits
+     * behind the 3-button navigation bar and lifts cleanly above the keyboard.
+     */
+    private fun setupEdgeToEdgeInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { _, windowInsets ->
+            val sysBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottomInset = maxOf(sysBars.bottom, ime.bottom)
+
+            binding.lobbyContainer.setPadding(
+                sysBars.left,
+                sysBars.top,
+                sysBars.right,
+                bottomInset
+            )
+
+            if (isFullscreen) {
+                binding.roomContainer.setPadding(0, 0, 0, 0)
+            } else {
+                binding.roomContainer.setPadding(
+                    sysBars.left,
+                    sysBars.top,
+                    sysBars.right,
+                    bottomInset
+                )
+            }
+            windowInsets
+        }
+    }
+
+    private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isFullscreen) {
-                    setFullscreenMode(false)
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                when {
+                    isFullscreen && vlcScreenLocked -> {
+                        showUnlockHint()
+                    }
+                    isFullscreen -> {
+                        setFullscreenMode(false)
+                    }
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                 }
             }
         })
-
-        handleDeepLink(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -185,7 +282,7 @@ class MainActivity : AppCompatActivity() {
             .readTimeout(30, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 val req = chain.request().newBuilder()
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) CineSyncPro/1.0")
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) CineSyncPro/2.0")
                     .build()
                 chain.proceed(req)
             }
@@ -194,7 +291,6 @@ class MainActivity : AppCompatActivity() {
         val httpFactory = OkHttpDataSource.Factory(okHttp)
         val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
 
-        // Enables Jellyfin FFmpeg software decoder for Dolby AC3/EAC3/DTS/TrueHD/Opus/FLAC
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
@@ -207,6 +303,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        updateVlcPlayPauseIcon()
                         if (isHost && !suppressSyncBroadcast && activeSourceType != SourceType.YOUTUBE) {
                             broadcastCurrentState()
                         }
@@ -238,14 +335,7 @@ class MainActivity : AppCompatActivity() {
             }
 
         binding.exoPlayerView.player = exoPlayer
-        binding.exoPlayerView.setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                binding.fullscreenHud.visibility =
-                    if (isFullscreen && visibility == View.VISIBLE) View.VISIBLE else View.GONE
-            }
-        )
 
-        // Premium crisp cinema subtitle styling
         binding.exoPlayerView.subtitleView?.apply {
             setStyle(
                 CaptionStyleCompat(
@@ -257,7 +347,7 @@ class MainActivity : AppCompatActivity() {
                     null
                 )
             )
-            setFractionalTextSize(0.058f)
+            setFractionalTextSize(0.056f)
         }
     }
 
@@ -310,13 +400,209 @@ class MainActivity : AppCompatActivity() {
         }, true, options)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupVlcGestures() {
+        val gestureDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (vlcScreenLocked) {
+                        showUnlockHint()
+                    } else if (vlcControlsVisible) {
+                        hideVlcControls()
+                    } else {
+                        showVlcControls()
+                    }
+                    return true
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (vlcScreenLocked) {
+                        showUnlockHint()
+                        return true
+                    }
+                    val width = binding.vlcGestureSurface.width.coerceAtLeast(1)
+                    if (e.x < width / 2f) {
+                        seekExoRelative(-10_000L)
+                        showGestureFeedback("REWIND", "-10s")
+                    } else {
+                        seekExoRelative(10_000L)
+                        showGestureFeedback("FORWARD", "+10s")
+                    }
+                    return true
+                }
+            }
+        )
+
+        binding.vlcGestureSurface.setOnTouchListener { v, event ->
+            gestureDetector.onTouchEvent(event)
+            if (vlcScreenLocked) return@setOnTouchListener true
+
+            val width = v.width.coerceAtLeast(1)
+            val height = v.height.coerceAtLeast(1)
+            val threshold = 28f
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchStartX = event.x
+                    touchStartY = event.y
+                    gestureMode = GestureMode.NONE
+                    pendingSeekTargetMs = -1L
+
+                    val lp = window.attributes
+                    initialBrightness = if (lp.screenBrightness in 0f..1f) lp.screenBrightness else 0.5f
+                    maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    initialVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    initialSeekPosMs = exoPlayer?.currentPosition ?: 0L
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - touchStartX
+                    val dy = touchStartY - event.y
+
+                    if (gestureMode == GestureMode.NONE) {
+                        if (abs(dx) > threshold && abs(dx) > abs(dy) * 1.3f) {
+                            gestureMode = GestureMode.SEEK
+                        } else if (abs(dy) > threshold && abs(dy) > abs(dx) * 1.3f) {
+                            gestureMode = if (touchStartX < width / 2f) {
+                                GestureMode.BRIGHTNESS
+                            } else {
+                                GestureMode.VOLUME
+                            }
+                        }
+                    }
+
+                    when (gestureMode) {
+                        GestureMode.BRIGHTNESS -> {
+                            val delta = dy / (height * 0.75f)
+                            val newBright = (initialBrightness + delta).coerceIn(0.03f, 1.0f)
+                            val lp = window.attributes
+                            lp.screenBrightness = newBright
+                            window.attributes = lp
+                            val pct = (newBright * 100).toInt()
+                            showGestureFeedback("BRIGHTNESS", "$pct%", autoHide = false)
+                        }
+                        GestureMode.VOLUME -> {
+                            val deltaSteps = (dy / (height * 0.75f)) * maxVolume
+                            val newVol = (initialVolume + deltaSteps).toInt().coerceIn(0, maxVolume)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0)
+                            val pct = ((newVol.toFloat() / maxVolume) * 100).toInt()
+                            showGestureFeedback("VOLUME", "$pct%", autoHide = false)
+                        }
+                        GestureMode.SEEK -> {
+                            val duration = exoPlayer?.duration?.takeIf { it > 0 } ?: return@setOnTouchListener true
+                            val deltaMs = ((dx / width) * 90_000f).toLong()
+                            pendingSeekTargetMs = (initialSeekPosMs + deltaMs).coerceIn(0L, duration)
+                            val sign = if (deltaMs >= 0) "+" else "-"
+                            val secDelta = abs(deltaMs) / 1000
+                            showGestureFeedback(
+                                "SEEK ${sign}${secDelta}s",
+                                formatTime(pendingSeekTargetMs),
+                                autoHide = false
+                            )
+                        }
+                        GestureMode.NONE -> {}
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (gestureMode == GestureMode.SEEK && pendingSeekTargetMs >= 0L) {
+                        exoPlayer?.seekTo(pendingSeekTargetMs)
+                        if (isHost) broadcastCurrentState()
+                    }
+                    if (gestureMode != GestureMode.NONE) {
+                        mainHandler.removeCallbacks(hideGestureHudRunnable)
+                        mainHandler.postDelayed(hideGestureHudRunnable, 700L)
+                    }
+                    gestureMode = GestureMode.NONE
+                    pendingSeekTargetMs = -1L
+                }
+            }
+            true
+        }
+    }
+
+    private fun showVlcControls() {
+        if (activeSourceType == SourceType.YOUTUBE || activeSourceType == SourceType.NONE) return
+        vlcControlsVisible = true
+        binding.vlcControlsOverlay.visibility = View.VISIBLE
+        binding.btnVlcBack.visibility = if (isFullscreen) View.VISIBLE else View.GONE
+        updateVlcPlayPauseIcon()
+        updateVlcProgressUI()
+        scheduleVlcAutoHide()
+    }
+
+    private fun hideVlcControls() {
+        vlcControlsVisible = false
+        binding.vlcControlsOverlay.visibility = View.GONE
+        mainHandler.removeCallbacks(hideVlcHudRunnable)
+    }
+
+    private fun scheduleVlcAutoHide() {
+        mainHandler.removeCallbacks(hideVlcHudRunnable)
+        mainHandler.postDelayed(hideVlcHudRunnable, 3500L)
+    }
+
+    private fun showUnlockHint() {
+        binding.btnVlcUnlock.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(hideUnlockPillRunnable)
+        mainHandler.postDelayed(hideUnlockPillRunnable, 2500L)
+    }
+
+    private fun showGestureFeedback(title: String, value: String, autoHide: Boolean = true) {
+        binding.tvGestureTitle.text = title
+        binding.tvGestureValue.text = value
+        binding.vlcGestureHud.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(hideGestureHudRunnable)
+        if (autoHide) {
+            mainHandler.postDelayed(hideGestureHudRunnable, 900L)
+        }
+    }
+
+    private fun seekExoRelative(deltaMs: Long) {
+        val player = exoPlayer ?: return
+        val dur = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + deltaMs).coerceIn(0L, dur)
+        player.seekTo(target)
+        if (isHost) broadcastCurrentState()
+        updateVlcProgressUI()
+    }
+
+    private fun updateVlcPlayPauseIcon() {
+        val playing = exoPlayer?.isPlaying == true
+        binding.btnVlcPlayPause.text = if (playing) "⏸" else "▶"
+    }
+
+    private fun updateVlcProgressUI() {
+        val player = exoPlayer ?: return
+        if (activeSourceType == SourceType.YOUTUBE || activeSourceType == SourceType.NONE) return
+        val dur = player.duration.takeIf { it > 0 } ?: return
+        val pos = player.currentPosition.coerceIn(0L, dur)
+        val buf = player.bufferedPosition.coerceIn(0L, dur)
+
+        if (!isUserSeeking) {
+            binding.vlcSeekBar.progress = ((pos * 1000L) / dur).toInt()
+            binding.vlcSeekBar.secondaryProgress = ((buf * 1000L) / dur).toInt()
+            binding.tvVlcCurrentTime.text = formatTime(pos)
+        }
+        binding.tvVlcDuration.text = formatTime(dur)
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        else String.format(Locale.US, "%02d:%02d", m, s)
+    }
+
     private fun setupClickListeners() {
         binding.btnLobbySettings.setOnClickListener { showSettingsDialog() }
 
         binding.btnCreateRoom.setOnClickListener {
             saveDisplayName()
-            val code = generateRoomCode()
-            enterRoom(code, host = true)
+            enterRoom(generateRoomCode(), host = true)
         }
 
         binding.btnJoinRoom.setOnClickListener {
@@ -360,6 +646,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val openAudio = View.OnClickListener {
+            scheduleVlcAutoHide()
             if (activeSourceType == SourceType.YOUTUBE) {
                 Toast.makeText(
                     this,
@@ -372,6 +659,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val openSubs = View.OnClickListener {
+            scheduleVlcAutoHide()
             if (activeSourceType == SourceType.YOUTUBE) {
                 Toast.makeText(
                     this,
@@ -389,15 +677,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnAudioTracks.setOnClickListener(openAudio)
-        binding.btnFsAudio.setOnClickListener(openAudio)
-        binding.btnSubtitleTracks.setOnClickListener(openSubs)
-        binding.btnFsSubs.setOnClickListener(openSubs)
-
-        binding.btnSyncNow.setOnClickListener {
+        val syncAction = View.OnClickListener {
+            scheduleVlcAutoHide()
             if (isHost) {
                 broadcastCurrentState()
                 addSystemMessage("Broadcasted exact timestamp to room.")
+                Toast.makeText(this, "Synced room to your timestamp", Toast.LENGTH_SHORT).show()
             } else {
                 val state = latestRemoteState
                 if (state != null) {
@@ -409,17 +694,95 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        binding.btnAspect.setOnClickListener {
+        val cycleAspect = View.OnClickListener {
+            scheduleVlcAutoHide()
             aspectIndex = (aspectIndex + 1) % aspectModes.size
             val (mode, label) = aspectModes[aspectIndex]
             binding.exoPlayerView.resizeMode = mode
             binding.btnAspect.text = label
+            binding.btnVlcAspect.text = label
+            showGestureFeedback("ASPECT RATIO", label)
         }
 
-        binding.btnFullscreen.setOnClickListener { setFullscreenMode(true) }
-        binding.btnExitFullscreen.setOnClickListener { setFullscreenMode(false) }
+        binding.btnAudioTracks.setOnClickListener(openAudio)
+        binding.btnVlcAudio.setOnClickListener(openAudio)
+        binding.btnSubtitleTracks.setOnClickListener(openSubs)
+        binding.btnVlcSubs.setOnClickListener(openSubs)
+        binding.btnSyncNow.setOnClickListener(syncAction)
+        binding.btnVlcSync.setOnClickListener(syncAction)
+        binding.btnAspect.setOnClickListener(cycleAspect)
+        binding.btnVlcAspect.setOnClickListener(cycleAspect)
 
-        // Chat
+        binding.btnVlcPlayPause.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            if (player.isPlaying) player.pause() else player.play()
+            updateVlcPlayPauseIcon()
+            scheduleVlcAutoHide()
+        }
+
+        binding.btnVlcRew10.setOnClickListener {
+            seekExoRelative(-10_000L)
+            scheduleVlcAutoHide()
+        }
+
+        binding.btnVlcFwd10.setOnClickListener {
+            seekExoRelative(10_000L)
+            scheduleVlcAutoHide()
+        }
+
+        binding.btnVlcBack.setOnClickListener { setFullscreenMode(false) }
+        binding.btnYtExitFullscreen.setOnClickListener { setFullscreenMode(false) }
+        binding.btnFullscreen.setOnClickListener { setFullscreenMode(true) }
+        binding.btnVlcFullscreen.setOnClickListener { setFullscreenMode(!isFullscreen) }
+
+        binding.btnVlcLock.setOnClickListener {
+            vlcScreenLocked = true
+            hideVlcControls()
+            showUnlockHint()
+        }
+
+        binding.btnVlcUnlock.setOnClickListener {
+            vlcScreenLocked = false
+            binding.btnVlcUnlock.visibility = View.GONE
+            showVlcControls()
+        }
+
+        binding.btnVlcToggleTicker.setOnClickListener {
+            fullscreenTickerEnabled = !fullscreenTickerEnabled
+            binding.btnVlcToggleTicker.text = if (fullscreenTickerEnabled) "Chat: ON" else "Chat: OFF"
+            binding.btnVlcToggleTicker.setTextColor(
+                Color.parseColor(if (fullscreenTickerEnabled) "#22C55E" else "#94A3B8")
+            )
+            if (!fullscreenTickerEnabled) {
+                binding.marqueeOverlay.removeAllViews()
+            }
+            scheduleVlcAutoHide()
+        }
+
+        binding.vlcSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val dur = exoPlayer?.duration?.takeIf { it > 0 } ?: return
+                    val previewMs = (dur * progress) / 1000L
+                    binding.tvVlcCurrentTime.text = formatTime(previewMs)
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = true
+                mainHandler.removeCallbacks(hideVlcHudRunnable)
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = false
+                val dur = exoPlayer?.duration?.takeIf { it > 0 } ?: return
+                val target = (dur * (seekBar?.progress ?: 0)) / 1000L
+                exoPlayer?.seekTo(target)
+                if (isHost) broadcastCurrentState()
+                scheduleVlcAutoHide()
+            }
+        })
+
         binding.btnSendChat.setOnClickListener { sendChatMessage() }
         binding.etChatInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -428,7 +791,6 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        // Reactions
         binding.reactFire.setOnClickListener { sendReaction("🔥") }
         binding.reactLaugh.setOnClickListener { sendReaction("😂") }
         binding.reactShock.setOnClickListener { sendReaction("😱") }
@@ -445,6 +807,7 @@ class MainActivity : AppCompatActivity() {
         binding.roomContainer.visibility = View.VISIBLE
         binding.tvRoomTitle.text = "ROOM • $code  (${if (host) "HOST" else "GUEST"})"
         updateSyncPill("Connecting to Global Sync...", "#F59E0B")
+        ViewCompat.requestApplyInsets(binding.rootContainer)
 
         syncClient?.stop()
         syncClient = MqttSyncClient(
@@ -480,6 +843,9 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     chatAdapter.addMessage(msg)
                     binding.rvChat.scrollToPosition(chatAdapter.itemCount - 1)
+                    if (isFullscreen && fullscreenTickerEnabled && !msg.isSystem) {
+                        spawnFullscreenMarqueeMessage(msg)
+                    }
                 }
             },
             onReactionReceived = { emoji ->
@@ -505,8 +871,11 @@ class MainActivity : AppCompatActivity() {
         activeRawInput = ""
         activePlayableUrlOrId = ""
         latestRemoteState = null
+        vlcScreenLocked = false
+        hideVlcControls()
 
         binding.exoPlayerView.visibility = View.GONE
+        binding.vlcGestureSurface.visibility = View.GONE
         binding.youtubePlayerView.visibility = View.GONE
         binding.emptyStageOverlay.visibility = View.VISIBLE
         binding.roomContainer.visibility = View.GONE
@@ -524,10 +893,13 @@ class MainActivity : AppCompatActivity() {
         activePlayableUrlOrId = media.playableUrlOrId
         activeLocalUri = null
         binding.emptyStageOverlay.visibility = View.GONE
+        binding.tvVlcTitle.text = media.displayTitle
 
         if (media.sourceType == SourceType.YOUTUBE) {
             exoPlayer?.pause()
+            hideVlcControls()
             binding.exoPlayerView.visibility = View.GONE
+            binding.vlcGestureSurface.visibility = View.GONE
             binding.youtubePlayerView.visibility = View.VISIBLE
             binding.btnAudioTracks.text = "Audio (YT)"
             binding.btnSubtitleTracks.text = "Subs (YT)"
@@ -543,7 +915,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             youtubePlayer?.pause()
             binding.youtubePlayerView.visibility = View.GONE
+            binding.btnYtExitFullscreen.visibility = View.GONE
             binding.exoPlayerView.visibility = View.VISIBLE
+            binding.vlcGestureSurface.visibility = View.VISIBLE
 
             val item = MediaItem.fromUri(media.playableUrlOrId)
             exoPlayer?.apply {
@@ -551,6 +925,7 @@ class MainActivity : AppCompatActivity() {
                 prepare()
                 playWhenReady = autoPlay
             }
+            if (!isFullscreen) showVlcControls() else hideVlcControls()
         }
 
         addSystemMessage("Loaded: ${media.displayTitle}")
@@ -572,9 +947,11 @@ class MainActivity : AppCompatActivity() {
         activePlayableUrlOrId = uri.toString()
         activeRawInput = uri.toString()
         binding.emptyStageOverlay.visibility = View.GONE
+        binding.tvVlcTitle.text = "Local Movie"
         youtubePlayer?.pause()
         binding.youtubePlayerView.visibility = View.GONE
         binding.exoPlayerView.visibility = View.VISIBLE
+        binding.vlcGestureSurface.visibility = View.VISIBLE
 
         val item = MediaItem.fromUri(uri)
         exoPlayer?.apply {
@@ -582,7 +959,8 @@ class MainActivity : AppCompatActivity() {
             prepare()
             playWhenReady = true
         }
-        addSystemMessage("Loaded local video file (multi-audio & subtitles active).")
+        showVlcControls()
+        addSystemMessage("Loaded local video file (VLC controls + multi-audio active).")
     }
 
     private fun attachExternalSubtitle(subUri: Uri) {
@@ -623,7 +1001,7 @@ class MainActivity : AppCompatActivity() {
         player.setMediaItem(newItem, savedPos)
         player.prepare()
         player.playWhenReady = wasPlaying
-        addSystemMessage("Attached external subtitle file.")
+        addSystemMessage("Attached your personal external subtitle file.")
     }
 
     private fun broadcastCurrentState() {
@@ -657,7 +1035,6 @@ class MainActivity : AppCompatActivity() {
             val networkLagMs = if (state.isPlaying) (now - state.updatedAtMs).coerceIn(0L, 15_000L) else 0L
             val targetPosMs = (state.positionMs + networkLagMs).coerceAtLeast(0L)
 
-            // Switch media if host loaded a different video
             if (state.mediaRaw != activeRawInput || state.sourceType != activeSourceType) {
                 val apiKey = prefs.getString("drive_api_key", "") ?: ""
                 val resolved = MediaResolver.resolve(state.mediaRaw, apiKey) ?: ResolvedMedia(
@@ -690,7 +1067,6 @@ class MainActivity : AppCompatActivity() {
                         updateSyncPill("RESYNCED (${abs(driftMs)}ms)", "#22D3EE")
                     }
                     abs(driftMs) in 400L..1500L && state.isPlaying -> {
-                        // Smooth speed-nudge drift correction (zero audio stutter)
                         val nudge = if (driftMs > 0) 1.05f else 0.95f
                         player.playbackParameters = PlaybackParameters(nudge)
                         updateSyncPill("SMOOTH SYNC (${driftMs}ms)", "#F59E0B")
@@ -716,19 +1092,24 @@ class MainActivity : AppCompatActivity() {
         val subCount = TrackManager.countTracks(exoPlayer, C.TRACK_TYPE_TEXT)
         binding.btnAudioTracks.text = if (audioCount > 0) "Audio ($audioCount)" else "Audio Tracks"
         binding.btnSubtitleTracks.text = if (subCount > 0) "Subs ($subCount)" else "Subtitles"
-        binding.btnFsAudio.text = if (audioCount > 0) "Audio ($audioCount)" else "Audio"
-        binding.btnFsSubs.text = if (subCount > 0) "Subs ($subCount)" else "Subs"
+        binding.btnVlcAudio.text = if (audioCount > 0) "Audio ($audioCount)" else "Audio"
+        binding.btnVlcSubs.text = if (subCount > 0) "Subs ($subCount)" else "Subs"
     }
 
     private fun setFullscreenMode(enable: Boolean) {
         isFullscreen = enable
+        vlcScreenLocked = false
+        binding.btnVlcUnlock.visibility = View.GONE
         val controller = WindowCompat.getInsetsController(window, window.decorView)
+
         if (enable) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             binding.topHeaderBar.visibility = View.GONE
             binding.lowerPanel.visibility = View.GONE
-            binding.fullscreenHud.visibility = View.GONE
-            binding.exoPlayerView.hideController()
+            hideVlcControls()
+            binding.btnYtExitFullscreen.visibility =
+                if (activeSourceType == SourceType.YOUTUBE) View.VISIBLE else View.GONE
+
             binding.playerStage.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -740,7 +1121,10 @@ class MainActivity : AppCompatActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             binding.topHeaderBar.visibility = View.VISIBLE
             binding.lowerPanel.visibility = View.VISIBLE
-            binding.fullscreenHud.visibility = View.GONE
+            binding.btnYtExitFullscreen.visibility = View.GONE
+            binding.marqueeOverlay.removeAllViews()
+            hideVlcControls()
+
             val heightPx = (230 * resources.displayMetrics.density).toInt()
             binding.playerStage.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -748,6 +1132,7 @@ class MainActivity : AppCompatActivity() {
             )
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
+        ViewCompat.requestApplyInsets(binding.rootContainer)
     }
 
     private fun sendChatMessage() {
@@ -762,6 +1147,75 @@ class MainActivity : AppCompatActivity() {
             timestampMs = System.currentTimeMillis()
         )
         syncClient?.publishChat(msg.toJson())
+    }
+
+    private fun spawnFullscreenMarqueeMessage(msg: ChatMessage) {
+        val container = binding.marqueeOverlay
+        val containerWidth = container.width.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels
+
+        val colorHex = tickerPalette[abs(msg.senderName.hashCode()) % tickerPalette.size]
+        val styled = SpannableStringBuilder().apply {
+            val prefix = "${msg.senderName}: "
+            append(prefix)
+            setSpan(
+                ForegroundColorSpan(Color.parseColor(colorHex)),
+                0,
+                prefix.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            setSpan(
+                StyleSpan(Typeface.BOLD),
+                0,
+                prefix.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            append(msg.text)
+        }
+
+        val density = resources.displayMetrics.density
+        val padH = (14 * density).toInt()
+        val padV = (6 * density).toInt()
+        val lane = tickerLaneCounter++ % 3
+        val laneBottomMargin = ((8 + lane * 34) * density).toInt()
+
+        val pill = TextView(this).apply {
+            text = styled
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            isSingleLine = true
+            setBackgroundResource(R.drawable.bg_marquee_pill)
+            setPadding(padH, padV, padH, padV)
+            elevation = 6f
+        }
+
+        pill.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val pillWidth = pill.measuredWidth.coerceAtLeast(160)
+
+        val params = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START
+        ).apply {
+            bottomMargin = laneBottomMargin
+        }
+
+        container.addView(pill, params)
+        pill.translationX = containerWidth.toFloat() + 24f
+
+        val totalDistance = containerWidth + pillWidth + 80
+        val durationMs = ((totalDistance / (155f * density)) * 1000f).toLong().coerceIn(5500L, 12000L)
+
+        pill.animate()
+            .translationX(-pillWidth.toFloat() - 48f)
+            .setDuration(durationMs)
+            .setInterpolator(LinearInterpolator())
+            .withEndAction { container.removeView(pill) }
+            .start()
     }
 
     private fun sendReaction(emoji: String) {
@@ -846,7 +1300,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        mainHandler.removeCallbacks(hostHeartbeat)
+        mainHandler.removeCallbacksAndMessages(null)
         syncClient?.stop()
         exoPlayer?.release()
         exoPlayer = null

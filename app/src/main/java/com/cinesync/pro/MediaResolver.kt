@@ -19,7 +19,6 @@ object MediaResolver {
         val input = inputRaw.trim()
         if (input.isEmpty()) return null
 
-        // 1. Check YouTube
         if (input.contains("youtube.com", ignoreCase = true) ||
             input.contains("youtu.be", ignoreCase = true)
         ) {
@@ -37,7 +36,6 @@ object MediaResolver {
             }
         }
 
-        // 2. Check Google Drive link
         if (input.contains("drive.google.com", ignoreCase = true) ||
             input.contains("drive.usercontent.google.com", ignoreCase = true)
         ) {
@@ -56,7 +54,6 @@ object MediaResolver {
             }
         }
 
-        // 3. Direct HTTP/HTTPS stream (MP4, MKV, M3U8, WebM, etc.)
         if (input.startsWith("http://", ignoreCase = true) ||
             input.startsWith("https://", ignoreCase = true)
         ) {
@@ -68,7 +65,6 @@ object MediaResolver {
             )
         }
 
-        // 4. Bare 11-char YouTube ID
         if (input.matches(Regex("""^[a-zA-Z0-9_-]{11}$"""))) {
             return ResolvedMedia(
                 sourceType = SourceType.YOUTUBE,
@@ -78,7 +74,6 @@ object MediaResolver {
             )
         }
 
-        // 5. Bare Google Drive File ID (typically 25-50 chars)
         if (input.matches(Regex("""^[a-zA-Z0-9_-]{25,50}$"""))) {
             val streamUrl = buildDriveStreamUrl(input, driveApiKey)
             return ResolvedMedia(
@@ -92,11 +87,6 @@ object MediaResolver {
         return null
     }
 
-    /**
-     * Uses the official Drive v3 alt=media endpoint if a Drive API Key is set,
-     * otherwise uses drive.usercontent.google.com with confirm=t to bypass
-     * the >100MB virus-scan warning page and preserve HTTP Range seeking.
-     */
     fun buildDriveStreamUrl(fileId: String, driveApiKey: String): String {
         val cleanKey = driveApiKey.trim()
         return if (cleanKey.isNotEmpty()) {
