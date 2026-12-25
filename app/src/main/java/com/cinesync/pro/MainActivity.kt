@@ -39,7 +39,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cinesync.pro.databinding.ActivityMainBinding
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
@@ -138,6 +140,16 @@ class MainActivity : AppCompatActivity() {
         setupExoPlayer()
         setupYouTubePlayer()
         setupClickListeners()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isFullscreen) {
+                    setFullscreenMode(false)
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
 
         handleDeepLink(intent)
     }
@@ -226,6 +238,12 @@ class MainActivity : AppCompatActivity() {
             }
 
         binding.exoPlayerView.player = exoPlayer
+        binding.exoPlayerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                binding.fullscreenHud.visibility =
+                    if (isFullscreen && visibility == View.VISIBLE) View.VISIBLE else View.GONE
+            }
+        )
 
         // Premium crisp cinema subtitle styling
         binding.exoPlayerView.subtitleView?.apply {
@@ -709,7 +727,8 @@ class MainActivity : AppCompatActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             binding.topHeaderBar.visibility = View.GONE
             binding.lowerPanel.visibility = View.GONE
-            binding.fullscreenHud.visibility = View.VISIBLE
+            binding.fullscreenHud.visibility = View.GONE
+            binding.exoPlayerView.hideController()
             binding.playerStage.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
