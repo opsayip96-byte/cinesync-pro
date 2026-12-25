@@ -636,12 +636,10 @@ class MainActivity : AppCompatActivity() {
 
         if (!isHost && activeSourceType == SourceType.NONE) {
             binding.tvStageStatusTitle.text = "WAITING FOR HOST"
-            binding.tvStageStatusHint.text = "As soon as the Host plays a movie,
-it will stream & sync automatically here."
+            binding.tvStageStatusHint.text = "As soon as the Host plays a movie,\nit will stream & sync automatically here."
         } else {
             binding.tvStageStatusTitle.text = "VLC CINEMA STAGE READY"
-            binding.tvStageStatusHint.text = "Paste a YouTube or Google Drive movie link below,
-or pick a local video file to watch."
+            binding.tvStageStatusHint.text = "Paste a YouTube or Google Drive movie link below,\nor pick a local video file to watch."
         }
     }
 
