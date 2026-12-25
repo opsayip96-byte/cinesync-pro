@@ -79,6 +79,7 @@ import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -97,6 +98,9 @@ class MainActivity : AppCompatActivity() {
     private val myUserId = UUID.randomUUID().toString().take(8)
     private var myDisplayName = "Viewer"
     private var currentRoomCode = ""
+    private var currentRoomPassword = ""
+    private var roomCrypto: RoomCrypto? = null
+    private var lastDecryptWarningMs = 0L
     private var isHost = false
     private var isFullscreen = false
 
@@ -179,7 +183,7 @@ class MainActivity : AppCompatActivity() {
                 binding.tvVoiceTimer.text = String.format(
                     Locale.US, "🔴 Recording %d:%02d", elapsedSec / 60, elapsedSec % 60
                 )
-                if (elapsedSec >= 35) {
+                if (elapsedSec >= 30) {
                     stopAndSendVoiceRecording()
                 } else {
                     mainHandler.postDelayed(this, 250L)
@@ -315,12 +319,18 @@ class MainActivity : AppCompatActivity() {
         val data = intent?.data ?: return false
         if (data.scheme == "cinesync" && data.host == "room") {
             val code = data.pathSegments.firstOrNull()?.uppercase()?.trim()
+            val key = data.getQueryParameter("key")?.trim().orEmpty()
             if (!code.isNullOrEmpty()) {
                 if (code == currentRoomCode && binding.roomContainer.visibility == View.VISIBLE) {
                     return true
                 }
                 binding.etRoomCode.setText(code)
-                enterRoom(code, host = false)
+                if (key.length >= 4) {
+                    binding.etJoinPassword.setText(key)
+                    enterRoom(code, key, host = false)
+                } else {
+                    Toast.makeText(this, "Enter the Room Password to decrypt Room $code", Toast.LENGTH_LONG).show()
+                }
                 return true
             }
         }
@@ -767,23 +777,46 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnCreateRoom.setOnClickListener {
             saveDisplayName()
-            enterRoom(generateRoomCode(), host = true)
+            val customPass = binding.etCreatePassword.text.toString().trim()
+            val password = if (customPass.isEmpty()) {
+                generateRoomPassword()
+            } else if (customPass.length < 4) {
+                Toast.makeText(this, "Password must be at least 4 characters (or leave blank)", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            } else {
+                customPass
+            }
+            enterRoom(generateRoomCode(), password, host = true)
         }
 
         binding.btnJoinRoom.setOnClickListener {
             saveDisplayName()
             val code = binding.etRoomCode.text.toString().trim().uppercase()
+            val pass = binding.etJoinPassword.text.toString().trim()
             if (code.length < 4) {
                 Toast.makeText(this, "Enter a valid room code", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            enterRoom(code, host = false)
+            if (pass.length < 4) {
+                Toast.makeText(this, "Enter the Room Password (AES-256 key)", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            enterRoom(code, pass, host = false)
         }
 
         binding.btnLeaveRoom.setOnClickListener { leaveRoom() }
 
+        binding.tvRoomTitle.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("🔒 AES-256 Encrypted Room")
+                .setMessage("Room Code: $currentRoomCode\nRoom Password: $currentRoomPassword\n\nAll chat messages, voice notes, photos, video clips, and movie links are end-to-end encrypted with AES-256-GCM.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+
         binding.btnShareInvite.setOnClickListener {
-            val invite = "Join my CineSync Pro Watch Party!\nRoom Code: $currentRoomCode\nDirect Link: cinesync://room/$currentRoomCode"
+            val encodedKey = Uri.encode(currentRoomPassword)
+            val invite = "Join my AES-256 Encrypted CineSync Pro Watch Party!\nRoom Code: $currentRoomCode\nPassword: $currentRoomPassword\nDirect Link: cinesync://room/$currentRoomCode?key=$encodedKey"
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, invite)
@@ -1234,7 +1267,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun uploadAndSendChatVideo(uri: Uri) {
-        showUploadStatus("Uploading video clip (max 25 MB)...")
+        val crypto = roomCrypto ?: return
+        showUploadStatus("🔒 Encrypting & uploading video clip (max 25 MB)...")
         bgExecutor.execute {
             val maxBytes = 25L * 1024L * 1024L
             val vid = ChatMediaUploader.copyUriToCache(this, uri, "mp4", maxBytes)
@@ -1245,13 +1279,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@execute
             }
-            val mbLabel = String.format(Locale.US, "%.1f MB", vid.length() / (1024f * 1024f))
-            val url = ChatMediaUploader.uploadVideoOrLargeFile(vid, "video/mp4")
+            val mbLabel = String.format(Locale.US, "%.1f MB • 🔒", vid.length() / (1024f * 1024f))
+            val encFile = File(cacheDir, "enc_vid_${System.currentTimeMillis()}.bin")
+            val encryptedOk = crypto.encryptFile(vid, encFile)
+            vid.delete()
+
+            val url = if (encryptedOk) {
+                ChatMediaUploader.uploadVideoOrLargeFile(encFile, "application/octet-stream")
+            } else null
+            encFile.delete()
 
             runOnUiThread {
                 hideUploadStatus()
                 if (url == null) {
-                    Toast.makeText(this, "Video upload failed. Check internet connection.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Encrypted video upload failed. Check internet connection.", Toast.LENGTH_SHORT).show()
                 } else {
                     val msg = ChatMessage(
                         senderId = myUserId,
@@ -1260,7 +1301,7 @@ class MainActivity : AppCompatActivity() {
                         text = "",
                         timestampMs = System.currentTimeMillis(),
                         mediaType = "VIDEO",
-                        mediaUrl = url,
+                        mediaUrl = "encv://$url",
                         mediaMeta = mbLabel
                     )
                     syncClient?.publishChat(msg.toJson())
@@ -1341,13 +1382,80 @@ class MainActivity : AppCompatActivity() {
                 Gravity.TOP or Gravity.END
             ).apply { setMargins(24, 36, 24, 24) }
         )
+        val statusLabel = TextView(this).apply {
+            text = "🔓 Decrypting video..."
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setBackgroundResource(R.drawable.bg_status_pill)
+            setPadding(36, 18, 36, 18)
+            visibility = View.GONE
+        }
+        container.addView(
+            statusLabel,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
+        var tempDecFile: File? = null
         dialog.setContentView(container)
-        dialog.setOnDismissListener { popupPlayer.release() }
+        dialog.setOnDismissListener {
+            popupPlayer.release()
+            tempDecFile?.delete()
+        }
         dialog.show()
 
-        popupPlayer.setMediaItem(MediaItem.fromUri(msg.mediaUrl))
-        popupPlayer.prepare()
-        popupPlayer.playWhenReady = true
+        if (msg.mediaUrl.startsWith("encv://")) {
+            val remoteUrl = msg.mediaUrl.removePrefix("encv://")
+            val crypto = roomCrypto
+            if (crypto == null) {
+                dialog.dismiss()
+                return
+            }
+            statusLabel.visibility = View.VISIBLE
+            bgExecutor.execute {
+                val encTmp = File(cacheDir, "dl_enc_${System.currentTimeMillis()}.bin")
+                val decTmp = File(cacheDir, "dec_vid_${System.currentTimeMillis()}.mp4")
+                val ok = try {
+                    val req = Request.Builder().url(remoteUrl).build()
+                    popupHttp.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) false
+                        else {
+                            val bodyStream = resp.body?.byteStream() ?: return@use false
+                            FileOutputStream(encTmp).use { out -> bodyStream.copyTo(out) }
+                            crypto.decryptFile(encTmp, decTmp)
+                        }
+                    }
+                } catch (_: Exception) {
+                    false
+                } finally {
+                    encTmp.delete()
+                }
+                runOnUiThread {
+                    if (!dialog.isShowing) {
+                        decTmp.delete()
+                        return@runOnUiThread
+                    }
+                    statusLabel.visibility = View.GONE
+                    if (ok && decTmp.exists()) {
+                        tempDecFile = decTmp
+                        popupPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(decTmp)))
+                        popupPlayer.prepare()
+                        popupPlayer.playWhenReady = true
+                    } else {
+                        decTmp.delete()
+                        Toast.makeText(this, "Failed to decrypt video clip", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                    }
+                }
+            }
+        } else {
+            popupPlayer.setMediaItem(MediaItem.fromUri(msg.mediaUrl))
+            popupPlayer.prepare()
+            popupPlayer.playWhenReady = true
+        }
     }
 
     private fun showUploadStatus(label: String) {
@@ -1361,11 +1469,15 @@ class MainActivity : AppCompatActivity() {
 
     // ===================== ROOM & SYNC ENGINE =====================
 
-    private fun enterRoom(code: String, host: Boolean) {
+    private fun enterRoom(code: String, password: String, host: Boolean) {
         currentRoomCode = code
+        currentRoomPassword = password
+        val crypto = RoomCrypto(code, password)
+        roomCrypto = crypto
         isHost = host
         hostSeekEpoch = 0
         lastAppliedSeekEpoch = -1
+        lastDecryptWarningMs = 0L
         chatAdapter.clear()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1381,23 +1493,23 @@ class MainActivity : AppCompatActivity() {
 
         binding.lobbyContainer.visibility = View.GONE
         binding.roomContainer.visibility = View.VISIBLE
-        binding.tvRoomTitle.text = "ROOM • $code  (${if (host) "HOST" else "GUEST"})"
-        updateSyncPill("Connecting to Global Sync...", "#F59E0B")
+        binding.tvRoomTitle.text = "🔒 $code • ${if (host) "HOST" else "GUEST"}"
+        updateSyncPill("Connecting AES-256 E2EE Sync...", "#F59E0B")
         applyHostPermissionUI()
         ViewCompat.requestApplyInsets(binding.rootContainer)
 
         syncClient?.stop()
         syncClient = MqttSyncClient(
-            roomCode = code,
+            crypto = crypto,
             onConnected = {
                 runOnUiThread {
-                    updateSyncPill("LIVE GLOBAL SYNC • CONNECTED", "#22C55E")
-                    addSystemMessage("Connected to Room $code as ${if (isHost) "Host" else "Guest"}.")
+                    updateSyncPill("🔒 AES-256 E2EE • CONNECTED", "#22C55E")
+                    addSystemMessage("AES-256-GCM encryption active for Room $code (Tap header to view password).")
                     val joinNotice = ChatMessage(
                         senderId = myUserId,
                         senderName = myDisplayName,
                         isHost = isHost,
-                        text = "$myDisplayName joined the cinema room.",
+                        text = "$myDisplayName joined the encrypted cinema room.",
                         timestampMs = System.currentTimeMillis(),
                         isSystem = true
                     )
@@ -1406,6 +1518,17 @@ class MainActivity : AppCompatActivity() {
             },
             onDisconnected = { reason ->
                 runOnUiThread { updateSyncPill("Reconnecting ($reason)...", "#F59E0B") }
+            },
+            onDecryptFailed = {
+                val now = System.currentTimeMillis()
+                if (now - lastDecryptWarningMs > 5000L) {
+                    lastDecryptWarningMs = now
+                    runOnUiThread {
+                        updateSyncPill("🔒 WRONG ROOM PASSWORD", "#EF4444")
+                        addSystemMessage("🔒 Decryption failed! Exit and re-join with the exact Room Password from the Host.")
+                        Toast.makeText(this, "Wrong Room Password — cannot decrypt room!", Toast.LENGTH_LONG).show()
+                    }
+                }
             },
             onStateReceived = { json ->
                 val state = RoomState.fromJson(json) ?: return@MqttSyncClient
@@ -1438,6 +1561,9 @@ class MainActivity : AppCompatActivity() {
         clearRoomSession()
         RoomKeepAliveService.stop(this)
         currentRoomCode = ""
+        currentRoomPassword = ""
+        roomCrypto = null
+        clearTempMediaCache()
         setFullscreenMode(false)
         cancelVoiceRecording()
         stopVoicePlayer()
@@ -1914,8 +2040,30 @@ class MainActivity : AppCompatActivity() {
         return (1..6).map { chars.random() }.joinToString("")
     }
 
+    private fun generateRoomPassword(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return (1..8).map { chars.random() }.joinToString("")
+    }
+
+    private fun clearTempMediaCache() {
+        bgExecutor.execute {
+            try {
+                cacheDir.listFiles()?.forEach { f ->
+                    val n = f.name
+                    if (n.startsWith("voice_") || n.startsWith("play_voice_") ||
+                        n.startsWith("chat_media_") || n.startsWith("enc_vid_") ||
+                        n.startsWith("dl_enc_") || n.startsWith("dec_vid_") ||
+                        n.startsWith("cinesync_sub_")
+                    ) {
+                        f.delete()
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun saveRoomSession() {
-        if (currentRoomCode.isBlank()) return
+        if (currentRoomCode.isBlank() || currentRoomPassword.isBlank()) return
         val posMs = when (activeSourceType) {
             SourceType.YOUTUBE -> (ytCurrentSecond * 1000f).toLong()
             SourceType.DRIVE, SourceType.DIRECT, SourceType.LOCAL -> exoPlayer?.currentPosition ?: 0L
@@ -1928,6 +2076,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit()
             .putBoolean("session_in_room", true)
             .putString("session_room_code", currentRoomCode)
+            .putString("session_room_password", currentRoomPassword)
             .putBoolean("session_is_host", isHost)
             .putString("session_source_type", activeSourceType.name)
             .putString("session_media_raw", activeRawInput)
@@ -1941,6 +2090,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit()
             .putBoolean("session_in_room", false)
             .remove("session_room_code")
+            .remove("session_room_password")
             .remove("session_media_raw")
             .remove("session_pos_ms")
             .apply()
@@ -1954,7 +2104,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val code = prefs.getString("session_room_code", "")?.trim().orEmpty()
-        if (code.length < 4) return
+        val pass = prefs.getString("session_room_password", "")?.trim().orEmpty()
+        if (code.length < 4 || pass.length < 4) return
 
         val wasHost = prefs.getBoolean("session_is_host", false)
         val rawMedia = prefs.getString("session_media_raw", "").orEmpty()
@@ -1962,8 +2113,8 @@ class MainActivity : AppCompatActivity() {
         val savedPosMs = prefs.getLong("session_pos_ms", 0L)
         val wasPlaying = prefs.getBoolean("session_was_playing", false)
 
-        enterRoom(code, host = wasHost)
-        addSystemMessage("Restored your active room session.")
+        enterRoom(code, pass, host = wasHost)
+        addSystemMessage("🔒 Restored your encrypted room session.")
 
         if (rawMedia.isNotBlank() && savedSource != "NONE") {
             if (savedSource == SourceType.LOCAL.name) {
@@ -1997,6 +2148,7 @@ class MainActivity : AppCompatActivity() {
         cancelVoiceRecording()
         stopVoicePlayer()
         mainHandler.removeCallbacksAndMessages(null)
+        if (isFinishing) clearTempMediaCache()
         syncClient?.stop()
         exoPlayer?.release()
         exoPlayer = null

@@ -75,12 +75,12 @@ object ChatMediaUploader {
             while (quality >= 28) {
                 baos.reset()
                 bmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                if (baos.size() <= 95_000) break
+                if (baos.size() <= 85_000) break
                 quality -= 10
             }
 
             // Extra dimension pass for ultra-busy screenshots if still > 95 KB
-            if (baos.size() > 95_000) {
+            if (baos.size() > 85_000) {
                 val scaled = Bitmap.createScaledBitmap(
                     bmp,
                     (bmp.width * 0.65f).toInt().coerceAtLeast(1),
@@ -106,7 +106,7 @@ object ChatMediaUploader {
      * so voice playback works 100% offline-from-CDN with zero ISP blocking.
      */
     fun encodeVoiceInlineOrUpload(file: File): String? {
-        if (file.length() <= 180_000L) {
+        if (file.length() <= 145_000L) {
             return try {
                 val b64 = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
                 "b64://audio/mp4;$b64"

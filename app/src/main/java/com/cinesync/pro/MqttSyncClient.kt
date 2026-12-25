@@ -14,9 +14,10 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 class MqttSyncClient(
-    private val roomCode: String,
+    private val crypto: RoomCrypto,
     private val onConnected: () -> Unit,
     private val onDisconnected: (String) -> Unit,
+    private val onDecryptFailed: () -> Unit,
     private val onStateReceived: (String) -> Unit,
     private val onChatReceived: (String) -> Unit,
     private val onReactionReceived: (String) -> Unit
@@ -25,7 +26,8 @@ class MqttSyncClient(
     private val port = 8883
     private val clientId = "csp_${UUID.randomUUID().toString().take(12)}"
 
-    private val topicPrefix = "cinesyncpro/v1/room/${roomCode.uppercase()}"
+    // Pseudonymous hashed topic path; all payloads encrypted with AES-256-GCM
+    private val topicPrefix = "cinesyncpro/e2e/${crypto.topicId}"
     private val topicState = "$topicPrefix/state"
     private val topicChat = "$topicPrefix/chat"
     private val topicReact = "$topicPrefix/react"
@@ -57,11 +59,10 @@ class MqttSyncClient(
         pingScheduler.shutdownNow()
     }
 
-    fun publishState(json: String) = publish(topicState, json, retain = true)
-    fun publishChat(json: String) = publish(topicChat, json, retain = false)
-    fun publishReaction(emoji: String) = publish(topicReact, emoji, retain = false)
+    fun publishState(json: String) = publishEncrypted(topicState, json, retain = true)
+    fun publishChat(json: String) = publishEncrypted(topicChat, json, retain = false)
+    fun publishReaction(emoji: String) = publishEncrypted(topicReact, emoji, retain = false)
 
-    /** Forces a quick keep-alive check when returning from background; triggers fast reconnect if OS froze socket. */
     fun ensureAlive() {
         if (!running.get()) return
         if (connected.get()) {
@@ -143,23 +144,31 @@ class MqttSyncClient(
         val qos = (flags shr 1) and 0x03
         if (qos > 0) offset += 2
         if (offset > body.size) return
-        val msg = String(body, offset, body.size - offset, StandardCharsets.UTF_8)
+        val rawPayload = String(body, offset, body.size - offset, StandardCharsets.UTF_8)
+        if (rawPayload.isEmpty()) return
+
+        val decrypted = crypto.decryptString(rawPayload)
+        if (decrypted == null) {
+            onDecryptFailed()
+            return
+        }
 
         when (topic) {
-            topicState -> onStateReceived(msg)
-            topicChat -> onChatReceived(msg)
-            topicReact -> onReactionReceived(msg)
+            topicState -> onStateReceived(decrypted)
+            topicChat -> onChatReceived(decrypted)
+            topicReact -> onReactionReceived(decrypted)
         }
     }
 
-    private fun publish(topic: String, message: String, retain: Boolean) {
+    private fun publishEncrypted(topic: String, plaintext: String, retain: Boolean) {
         if (!connected.get()) return
         writeExecutor.execute {
             try {
+                val encrypted = crypto.encryptString(plaintext)
                 val out = outStream ?: return@execute
                 val baos = ByteArrayOutputStream()
                 writeUtf8(baos, topic)
-                baos.write(message.toByteArray(StandardCharsets.UTF_8))
+                baos.write(encrypted.toByteArray(StandardCharsets.UTF_8))
                 val body = baos.toByteArray()
                 val headerByte = 0x30 or (if (retain) 0x01 else 0x00)
                 synchronized(writeLock) {

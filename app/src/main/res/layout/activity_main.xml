@@ -32,7 +32,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:letterSpacing="0.08"
-                    android:text="CINESYNC PRO • v3 CINEMA"
+                    android:text="CINESYNC PRO • AES-256 E2EE"
                     android:textColor="@color/vlc_orange"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -68,7 +68,7 @@ Butter-Smooth Cinema."
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="4dp"
-                android:text="Host-locked playback, 120s deep buffer sync, VLC gestures, independent Multi-Audio &amp; Subtitle sync, fullscreen emoji reactions, and voice/photo/video chat."
+                android:text="End-to-end AES-256-GCM encrypted rooms, host-locked playback, 120s deep buffer sync, VLC gestures, multi-audio &amp; subtitles, and private voice/photo/video chat."
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
@@ -106,13 +106,37 @@ Butter-Smooth Cinema."
                     android:textColorHint="@color/text_muted"
                     android:textSize="15sp" />
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="ROOM PASSWORD (AES-256 KEY)"
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <EditText
+                    android:id="@+id/etCreatePassword"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_pill_input"
+                    android:hint="Optional secret password (blank = auto)"
+                    android:inputType="textVisiblePassword"
+                    android:maxLength="32"
+                    android:maxLines="1"
+                    android:paddingHorizontal="16dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="14sp" />
+
                 <Button
                     android:id="@+id/btnCreateRoom"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
                     android:layout_marginTop="16dp"
                     android:background="@drawable/bg_gradient_btn"
-                    android:text="Create Cinema Room (Host)"
+                    android:text="🔒 Create Encrypted Room (Host)"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="15sp"
@@ -140,26 +164,41 @@ Butter-Smooth Cinema."
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
+                <EditText
+                    android:id="@+id/etRoomCode"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_pill_input"
+                    android:hint="6-letter room code (e.g. X7K9P2)"
+                    android:inputType="textCapCharacters"
+                    android:maxLength="12"
+                    android:maxLines="1"
+                    android:paddingHorizontal="16dp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="15sp" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:orientation="horizontal">
 
                     <EditText
-                        android:id="@+id/etRoomCode"
+                        android:id="@+id/etJoinPassword"
                         android:layout_width="0dp"
                         android:layout_height="48dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_pill_input"
-                        android:hint="6-letter code (e.g. X7K9P2)"
-                        android:inputType="textCapCharacters"
-                        android:maxLength="12"
+                        android:hint="Room password (AES-256 key)"
+                        android:inputType="textVisiblePassword"
+                        android:maxLength="32"
                         android:maxLines="1"
                         android:paddingHorizontal="16dp"
                         android:textColor="@color/text_primary"
                         android:textColorHint="@color/text_muted"
-                        android:textSize="15sp" />
+                        android:textSize="14sp" />
 
                     <Button
                         android:id="@+id/btnJoinRoom"
@@ -167,8 +206,8 @@ Butter-Smooth Cinema."
                         android:layout_height="48dp"
                         android:layout_marginStart="10dp"
                         android:background="@drawable/bg_chip_dark"
-                        android:paddingHorizontal="20dp"
-                        android:text="Join"
+                        android:paddingHorizontal="18dp"
+                        android:text="Join 🔒"
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary"
                         android:textStyle="bold"

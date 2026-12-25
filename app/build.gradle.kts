@@ -11,8 +11,8 @@ android {
         applicationId = "com.cinesync.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.2.0-Cinema"
+        versionCode = 6
+        versionName = "3.3.0-E2EE"
     }
 
     buildTypes {
