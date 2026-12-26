@@ -13,24 +13,32 @@ import java.io.File
 
 @OptIn(UnstableApi::class)
 object MediaCacheHolder {
-    private const val MAX_CACHE_BYTES = 128L * 1024L * 1024L // 256 MB LRU disk cache
+    private const val MAX_CACHE_BYTES = 128L * 1024L * 1024L
     private const val FRAGMENT_BYTES = 5L * 1024L * 1024L
 
     @Volatile
     private var cache: SimpleCache? = null
 
     @Synchronized
-    fun getCache(context: Context): SimpleCache {
+    fun getCache(context: Context): SimpleCache? {
         cache?.let { return it }
-        val dir = File(context.applicationContext.cacheDir, "cinesync_media_cache")
-        if (!dir.exists()) dir.mkdirs()
-        val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
-        val db = StandaloneDatabaseProvider(context.applicationContext)
-        return SimpleCache(dir, evictor, db).also { cache = it }
+        val appCtx = context.applicationContext
+        val dir = File(appCtx.cacheDir, "cinesync_media_cache")
+        repeat(2) { attempt ->
+            try {
+                if (attempt == 1) dir.deleteRecursively()
+                if (!dir.exists()) dir.mkdirs()
+                val evictor = LeastRecentlyUsedCacheEvictor(MAX_CACHE_BYTES)
+                val db = StandaloneDatabaseProvider(appCtx)
+                return SimpleCache(dir, evictor, db).also { cache = it }
+            } catch (_: Exception) {
+            }
+        }
+        return null
     }
 
     fun wrapHttpFactory(context: Context, upstream: DataSource.Factory): DataSource.Factory {
-        val c = getCache(context)
+        val c = getCache(context) ?: return upstream
         val sink = CacheDataSink.Factory()
             .setCache(c)
             .setFragmentSize(FRAGMENT_BYTES)

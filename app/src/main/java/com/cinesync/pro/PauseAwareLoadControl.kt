@@ -4,21 +4,36 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Proxy
 
 /**
- * Stops all background video downloading the moment playback is paused
- * (retaining only a 2-second instant-resume cushion) to eliminate
- * wasted mobile data and 4G/5G modem overheating.
+ * Wraps DefaultLoadControl via dynamic proxy so ALL Media3 1.9.0 Java default
+ * methods forward cleanly, while stopping background video downloads on pause
+ * (keeping only a 2-second instant-resume cushion).
  */
 @OptIn(UnstableApi::class)
-class PauseAwareLoadControl(
-    private val delegate: DefaultLoadControl
-) : LoadControl by delegate {
+object PauseAwareLoadControl {
 
-    override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
-        if (!parameters.playWhenReady) {
-            return parameters.bufferedDurationUs < 2_000_000L
-        }
-        return delegate.shouldContinueLoading(parameters)
+    fun create(delegate: DefaultLoadControl): LoadControl {
+        return Proxy.newProxyInstance(
+            LoadControl::class.java.classLoader,
+            arrayOf(LoadControl::class.java)
+        ) { proxy, method, args ->
+            if (method.name == "equals" && args?.size == 1) {
+                return@newProxyInstance args[0] === proxy || delegate == args[0]
+            }
+            if (method.name == "shouldContinueLoading" && args != null && args.size == 1) {
+                val params = args[0] as? LoadControl.Parameters
+                if (params != null && !params.playWhenReady) {
+                    return@newProxyInstance params.bufferedDurationUs < 2_000_000L
+                }
+            }
+            try {
+                method.invoke(delegate, *(args ?: emptyArray()))
+            } catch (e: InvocationTargetException) {
+                throw e.targetException ?: e
+            }
+        } as LoadControl
     }
 }

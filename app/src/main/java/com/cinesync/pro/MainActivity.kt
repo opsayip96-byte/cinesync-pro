@@ -458,7 +458,7 @@ class MainActivity : AppCompatActivity() {
             .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
-        val loadControl = PauseAwareLoadControl(baseLoadControl)
+        val loadControl = PauseAwareLoadControl.create(baseLoadControl)
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
