@@ -2793,6 +2793,520 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ===================== v5.0 CINEMA: CURTAIN, PIP, RESUME, QUEUE & RADAR =====================
+
+    private fun handleHostLoadOnlineMedia(media: ResolvedMedia, startPosMs: Long) {
+        val key = CinemaExtrasManager.buildResumeKey(media.sourceType, media.rawInput, media.displayTitle)
+        val savedMs = if (startPosMs == 0L) CinemaExtrasManager.getResumePosition(this, key) else 0L
+        val launch: (Long) -> Unit = { pos ->
+            curtainActive = true
+            bypassHostLoadHooks = true
+            try {
+                loadMedia(media, startPosMs = pos, autoPlay = false, shouldBroadcast = true)
+            } finally {
+                bypassHostLoadHooks = false
+            }
+            exoPlayer?.playWhenReady = false
+            launchSyncedCurtainAsHost(media.displayTitle, pos)
+        }
+        if (savedMs > 15_000L) {
+            showResumePromptDialog(media.displayTitle, savedMs, { launch(savedMs) }, {
+                CinemaExtrasManager.clearResumePosition(this, key)
+                launch(0L)
+            })
+        } else {
+            launch(startPosMs)
+        }
+    }
+
+    private fun launchSyncedCurtainAsHost(title: String, posMs: Long) {
+        val goAtHost = System.currentTimeMillis() + 3200L
+        val ctrl = JSONObject().apply {
+            put("t", "CURTAIN")
+            put("title", title)
+            put("go", goAtHost)
+            put("pos", posMs)
+            put("epoch", hostSeekEpoch)
+        }.toString()
+        syncClient?.publishCtrl(ctrl)
+        startCurtainOverlay(title, goAtHost)
+    }
+
+    private fun startCurtainOverlay(title: String, localGoAtMs: Long) {
+        curtainActive = true
+        curtainGoAtLocalMs = localGoAtMs
+        curtainLastNum = -1
+        exoPlayer?.playWhenReady = false
+        binding.tvCurtainMovieTitle.text = title
+        binding.tvCurtainHint.text = "Pre-buffering every screen for exact frame-lock..."
+        binding.curtainOverlay.alpha = 1f
+        binding.curtainOverlay.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(curtainTickTask)
+        mainHandler.post(curtainTickTask)
+    }
+
+    private fun finishCurtainAndPlay() {
+        mainHandler.removeCallbacks(curtainTickTask)
+        curtainActive = false
+        binding.tvCurtainNumber.text = "🎬"
+        binding.tvCurtainHint.text = "LIGHTS OUT"
+        binding.curtainOverlay.animate().alpha(0f).setDuration(260L).withEndAction {
+            binding.curtainOverlay.visibility = View.GONE
+            binding.curtainOverlay.alpha = 1f
+        }.start()
+
+        if (activeSourceType == SourceType.YOUTUBE) {
+            youtubePlayer?.play()
+        } else {
+            exoPlayer?.playWhenReady = true
+        }
+        if (isHost) {
+            broadcastCurrentState(bumpEpoch = false)
+            updateSyncPill("🎬 LIGHTS OUT • SYNCED", "#22C55E")
+        }
+    }
+
+    private fun enterCinemaPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            Toast.makeText(this, "PiP requires Android 8.0+", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "PiP is not supported on this device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (currentRoomCode.isBlank() || activeSourceType == SourceType.NONE) {
+            Toast.makeText(this, "Play a movie first to enter Picture-in-Picture", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setSeamlessResizeEnabled(true)
+            }
+            enterPictureInPictureMode(builder.build())
+        } catch (e: Exception) {
+            Toast.makeText(this, "PiP unavailable: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (currentRoomCode.isNotBlank() && activeSourceType != SourceType.NONE && !isInPictureInPictureMode) {
+            enterCinemaPip()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            binding.topHeaderBar.visibility = View.GONE
+            binding.lowerPanel.visibility = View.GONE
+            binding.ytFullscreenBar.visibility = View.GONE
+            binding.curtainOverlay.visibility = View.GONE
+            binding.marqueeOverlay.visibility = View.GONE
+            binding.reactionOverlay.visibility = View.GONE
+            hideVlcControls()
+            binding.playerStage.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        } else {
+            binding.marqueeOverlay.visibility = View.VISIBLE
+            binding.reactionOverlay.visibility = View.VISIBLE
+            setFullscreenMode(isFullscreen)
+        }
+    }
+
+    private fun maybeAutoSaveResumeProgress() {
+        val now = System.currentTimeMillis()
+        if (now - lastResumeSavedAtMs > 10_000L) {
+            lastResumeSavedAtMs = now
+            saveCurrentResumeProgress()
+        }
+    }
+
+    private fun saveCurrentResumeProgress() {
+        if (!isHost || activeSourceType == SourceType.NONE) return
+        val title = binding.tvVlcTitle.text?.toString().orEmpty()
+        val key = CinemaExtrasManager.buildResumeKey(activeSourceType, activeRawInput, title)
+        val pos = if (activeSourceType == SourceType.YOUTUBE) (ytCurrentSecond * 1000f).toLong() else (exoPlayer?.currentPosition ?: 0L)
+        val dur = if (activeSourceType == SourceType.YOUTUBE) 0L else (exoPlayer?.duration ?: 0L)
+        CinemaExtrasManager.saveResumePosition(this, key, pos, dur)
+    }
+
+    private fun showResumePromptDialog(title: String, savedMs: Long, onResume: () -> Unit, onStartOver: () -> Unit) {
+        val fmt = CinemaExtrasManager.formatTimeMs(savedMs)
+        AlertDialog.Builder(this)
+            .setTitle("⏯ Resume Movie?")
+            .setMessage("'$title' was previously watched up to $fmt.
+
+Resume the whole room from $fmt or start from the beginning?")
+            .setCancelable(false)
+            .setPositiveButton("Resume $fmt") { _, _ -> onResume() }
+            .setNegativeButton("Start Over") { _, _ -> onStartOver() }
+            .show()
+    }
+
+    private fun updateQueueBadge() {
+        binding.btnQueue.text = if (upNextQueue.isEmpty()) "Queue" else "Queue (${upNextQueue.size})"
+    }
+
+    private fun playNextInQueueIfAvailable() {
+        if (!isHost || upNextQueue.isEmpty()) return
+        val next = upNextQueue.removeAt(0)
+        updateQueueBadge()
+        val apiKey = prefs.getString("drive_api_key", "") ?: ""
+        val resolved = MediaResolver.resolve(next.rawUrl, apiKey) ?: return
+        addSystemMessage("⏭ Auto-playing Up Next: ${resolved.displayTitle}")
+        loadMedia(resolved, startPosMs = 0L, autoPlay = true, shouldBroadcast = true)
+    }
+
+    private fun showUpNextQueueDialog() {
+        if (!isHost) { Toast.makeText(this, "Only Host can manage the Up Next Queue", Toast.LENGTH_SHORT).show(); return }
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun bg(c: String, st: String, r: Int = 12) = GradientDrawable().apply {
+            setColor(Color.parseColor(c)); setStroke(dp(1), Color.parseColor(st)); cornerRadius = dp(r).toFloat()
+        }
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = bg("#0F172A", "#334155", 18); setPadding(dp(18), dp(18), dp(18), dp(14))
+        }
+        root.addView(TextView(this).apply {
+            text = "🎬 Up Next Movie Queue"; setTextColor(Color.WHITE); textSize = 17f; setTypeface(null, Typeface.BOLD)
+        })
+        val input = EditText(this).apply {
+            hint = "Paste Google Drive or YouTube link..."
+            setHintTextColor(Color.parseColor("#64748B")); setTextColor(Color.WHITE); textSize = 13.5f
+            background = bg("#1E293B", "#475569", 10); setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+        }
+        root.addView(input)
+
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+        }
+        fun rebuildList() {
+            listBox.removeAllViews()
+            if (upNextQueue.isEmpty()) {
+                listBox.addView(TextView(this).apply {
+                    text = "Queue is empty. Add links above to auto-play back-to-back."
+                    setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, dp(6), 0, dp(6))
+                })
+            } else {
+                upNextQueue.forEachIndexed { idx, item ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                        background = bg("#1E293B", "#334155", 10); setPadding(dp(10), dp(8), dp(8), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+                    }
+                    row.addView(TextView(this).apply {
+                        text = "${idx + 1}. ${item.title} (${item.sourceLabel})"
+                        setTextColor(Color.WHITE); textSize = 12.5f
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    row.addView(TextView(this).apply {
+                        text = "▶"; setTextColor(Color.parseColor("#22C55E")); textSize = 14f; setPadding(dp(10), dp(4), dp(10), dp(4))
+                        setOnClickListener {
+                            dialog.dismiss()
+                            upNextQueue.removeAt(idx); updateQueueBadge()
+                            val apiKey = prefs.getString("drive_api_key", "") ?: ""
+                            MediaResolver.resolve(item.rawUrl, apiKey)?.let { loadMedia(it, 0L, true, true) }
+                        }
+                    })
+                    row.addView(TextView(this).apply {
+                        text = "✕"; setTextColor(Color.parseColor("#F87171")); textSize = 14f; setPadding(dp(8), dp(4), dp(8), dp(4))
+                        setOnClickListener { upNextQueue.removeAt(idx); updateQueueBadge(); rebuildList() }
+                    })
+                    listBox.addView(row)
+                }
+            }
+        }
+        root.addView(TextView(this).apply {
+            text = "+ Add to Queue"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD)
+            background = bg("#2563EB", "#3B82F6", 10); setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            setOnClickListener {
+                val raw = input.text.toString().trim()
+                val apiKey = prefs.getString("drive_api_key", "") ?: ""
+                val res = MediaResolver.resolve(raw, apiKey)
+                if (res == null) {
+                    Toast.makeText(this@MainActivity, "Paste a valid Drive, YouTube, or direct video link", Toast.LENGTH_SHORT).show()
+                } else {
+                    upNextQueue.add(UpNextItem(raw, res.displayTitle, res.sourceType.name))
+                    input.setText(""); updateQueueBadge(); rebuildList()
+                }
+            }
+        })
+        rebuildList()
+        root.addView(listBox)
+        root.addView(TextView(this).apply {
+            text = "Close"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#94A3B8")); textSize = 13f; setPadding(dp(10), dp(12), dp(10), dp(4))
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    private fun broadcastMyPresence() {
+        val status = when {
+            isHost -> if (exoPlayer?.playWhenReady == true || ytIsPlaying) "Hosting" else "Paused"
+            else -> latestSyncStatusLabel
+        }
+        val now = System.currentTimeMillis()
+        roomMembers[myUserId] = MemberPresence(myUserId, myDisplayName, isHost, status, if (isHost) 0L else latestGuestDriftMs, now)
+        roomMembers.entries.removeIf { now - it.value.lastSeenMs > 16_000L && it.key != myUserId }
+        refreshRosterBadge()
+        val j = JSONObject().apply {
+            put("t", "PRES"); put("id", myUserId); put("name", myDisplayName)
+            put("host", isHost); put("st", status); put("drift", if (isHost) 0L else latestGuestDriftMs)
+        }.toString()
+        syncClient?.publishCtrl(j)
+    }
+
+    private fun sendLeavePresence() {
+        syncClient?.publishCtrl(JSONObject().apply { put("t", "LEAVE"); put("id", myUserId) }.toString())
+    }
+
+    private fun refreshRosterBadge() {
+        binding.btnRoster.text = "👥 ${roomMembers.size.coerceAtLeast(1)}"
+    }
+
+    private fun showSyncRadarDialog() {
+        broadcastMyPresence()
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun bg(c: String, st: String, r: Int = 12) = GradientDrawable().apply {
+            setColor(Color.parseColor(c)); setStroke(dp(1), Color.parseColor(st)); cornerRadius = dp(r).toFloat()
+        }
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = bg("#0F172A", "#334155", 18); setPadding(dp(18), dp(18), dp(18), dp(14))
+        }
+        root.addView(TextView(this).apply {
+            text = "📡 Live Room Sync Radar (${roomMembers.size.coerceAtLeast(1)})"
+            setTextColor(Color.WHITE); textSize = 16.5f; setTypeface(null, Typeface.BOLD); setPadding(0, 0, 0, dp(10))
+        })
+        val sorted = roomMembers.values.sortedWith(compareByDescending<MemberPresence> { it.isHost }.thenBy { it.name })
+        for (m in sorted) {
+            val (badge, colorHex) = when {
+                m.isHost -> "🎬 ${m.status}" to "#38BDF8"
+                m.status == "Buffering" -> "⏳ Buffering" to "#F59E0B"
+                m.status == "Paused" -> "⏸ Paused" to "#94A3B8"
+                m.status == "Catching up" -> "⚡ Catching up" to "#22D3EE"
+                else -> "🔒 ${m.driftMs}ms" to "#22C55E"
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = bg("#1E293B", "#334155", 10); setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            }
+            val who = if (m.userId == myUserId) "${m.name} (You)" else m.name
+            row.addView(TextView(this).apply {
+                text = if (m.isHost) "👑 $who" else "● $who"
+                setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = badge; setTextColor(Color.parseColor(colorHex)); textSize = 12f; setTypeface(null, Typeface.BOLD)
+            })
+            root.addView(row)
+        }
+        root.addView(TextView(this).apply {
+            text = "Close"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#94A3B8")); textSize = 13f; setPadding(dp(10), dp(10), dp(10), dp(4))
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.88).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    // ===================== v5.0 CINEMA: BOOKMARKS, POLLS, SWIPE-REPLY & REACTIONS =====================
+
+    private fun showCreateBookmarkDialog() {
+        if (activeSourceType == SourceType.NONE) {
+            Toast.makeText(this, "Play a movie first to drop a scene bookmark", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val posMs = if (activeSourceType == SourceType.YOUTUBE) (ytCurrentSecond * 1000f).toLong() else (exoPlayer?.currentPosition ?: 0L)
+        val fmt = CinemaExtrasManager.formatTimeMs(posMs)
+        val input = EditText(this).apply {
+            hint = "Optional label (e.g. Epic entry, Plot twist)"
+            setPadding(40, 24, 40, 24)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("📌 Bookmark Scene at $fmt")
+            .setView(input)
+            .setPositiveButton("Post Bookmark") { _, _ ->
+                val label = input.text.toString().trim().ifBlank { "Favorite Scene" }
+                val msg = ChatMessage(
+                    senderId = myUserId, senderName = myDisplayName, isHost = isHost,
+                    text = label, timestampMs = System.currentTimeMillis(),
+                    mediaType = "BOOKMARK", mediaMeta = "$posMs|$fmt"
+                )
+                syncClient?.publishChat(msg.toJson())
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun handleBookmarkJump(posMs: Long, formatted: String) {
+        if (!isHost) {
+            Toast.makeText(this, "Only the Host can jump the room to $formatted", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (activeSourceType == SourceType.YOUTUBE) {
+            youtubePlayer?.seekTo(posMs / 1000f)
+        } else {
+            exoPlayer?.seekTo(posMs)
+        }
+        broadcastCurrentState(bumpEpoch = true)
+        Toast.makeText(this, "📌 Jumped room to $formatted", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showCreatePollDialog() {
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun bg(c: String, st: String, r: Int = 10) = GradientDrawable().apply {
+            setColor(Color.parseColor(c)); setStroke(dp(1), Color.parseColor(st)); cornerRadius = dp(r).toFloat()
+        }
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = bg("#0F172A", "#334155", 18); setPadding(dp(18), dp(18), dp(18), dp(14))
+        }
+        root.addView(TextView(this).apply {
+            text = "📊 Create Live Room Poll"; setTextColor(Color.WHITE); textSize = 17f; setTypeface(null, Typeface.BOLD)
+        })
+        fun makeField(hintStr: String): EditText = EditText(this).apply {
+            hint = hintStr; setHintTextColor(Color.parseColor("#64748B")); setTextColor(Color.WHITE); textSize = 13.5f
+            background = bg("#1E293B", "#475569", 10); setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        val etQ = makeField("Question (e.g. Which movie next?)")
+        val et1 = makeField("Option 1")
+        val et2 = makeField("Option 2")
+        val et3 = makeField("Option 3 (optional)")
+        val et4 = makeField("Option 4 (optional)")
+        listOf(etQ, et1, et2, et3, et4).forEach { root.addView(it) }
+
+        root.addView(TextView(this).apply {
+            text = "Launch Live Poll"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(null, Typeface.BOLD)
+            background = bg("#2563EB", "#3B82F6", 10); setPadding(dp(12), dp(11), dp(12), dp(11))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+            setOnClickListener {
+                val q = etQ.text.toString().trim()
+                val opts = listOf(et1, et2, et3, et4).map { it.text.toString().trim() }.filter { it.isNotEmpty() }
+                if (q.isEmpty() || opts.size < 2) {
+                    Toast.makeText(this@MainActivity, "Enter a question and at least 2 options", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val arr = JSONArray()
+                opts.forEach { arr.put(it) }
+                val msg = ChatMessage(
+                    senderId = myUserId, senderName = myDisplayName, isHost = isHost,
+                    text = q, timestampMs = System.currentTimeMillis(),
+                    mediaType = "POLL", mediaMeta = arr.toString()
+                )
+                syncClient?.publishChat(msg.toJson())
+                dialog.dismiss()
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "Cancel"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#94A3B8")); textSize = 13f; setPadding(dp(10), dp(10), dp(10), dp(2))
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    private fun sendPollVote(pollMsgId: String, optionIndex: Int) {
+        chatAdapter.recordPollVote(pollMsgId, myUserId, optionIndex)
+        val j = JSONObject().apply {
+            put("t", "VOTE"); put("pid", pollMsgId); put("uid", myUserId); put("opt", optionIndex)
+        }.toString()
+        syncClient?.publishCtrl(j)
+    }
+
+    private fun setupChatSwipeToReply() {
+        val cb = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.RIGHT) {
+            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder) = false
+            override fun getSwipeDirs(rv: RecyclerView, vh: RecyclerView.ViewHolder): Int {
+                val m = chatAdapter.getItemAt(vh.bindingAdapterPosition)
+                return if (m == null || m.isSystem) 0 else ItemTouchHelper.RIGHT
+            }
+            override fun getSwipeThreshold(vh: RecyclerView.ViewHolder) = 0.25f
+            override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {
+                val pos = vh.bindingAdapterPosition
+                val m = chatAdapter.getItemAt(pos)
+                chatAdapter.notifyItemChanged(pos)
+                if (m != null && !m.isSystem) startReplyingTo(m)
+            }
+        }
+        ItemTouchHelper(cb).attachToRecyclerView(binding.rvChat)
+    }
+
+    private fun startReplyingTo(msg: ChatMessage) {
+        pendingReplyMsg = msg
+        binding.tvReplyPreviewAuthor.text = "Replying to ${msg.senderName}"
+        binding.tvReplyPreviewText.text = when (msg.mediaType) {
+            "VOICE" -> "🎤 Voice message"
+            "IMAGE" -> "📷 Photo"
+            "VIDEO" -> "🎬 Video"
+            "BOOKMARK" -> "📌 ${msg.text}"
+            "POLL" -> "📊 ${msg.text}"
+            else -> msg.text
+        }
+        binding.replyPreviewBar.visibility = View.VISIBLE
+        binding.etChatInput.requestFocus()
+    }
+
+    private fun clearPendingReply() {
+        pendingReplyMsg = null
+        binding.replyPreviewBar.visibility = View.GONE
+    }
+
+    private fun showMessageActionPicker(msg: ChatMessage) {
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F172A")); setStroke(dp(1), Color.parseColor("#334155")); cornerRadius = dp(18).toFloat()
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+        }
+        for (e in listOf("🔥", "❤️", "😂", "😱", "👏", "👍")) {
+            row.addView(TextView(this).apply {
+                text = e; textSize = 24f; setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener { sendMessageReaction(msg.msgId, e); dialog.dismiss() }
+            })
+        }
+        root.addView(row)
+        root.addView(TextView(this).apply {
+            text = "↩ Reply to ${msg.senderName}"; gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#38BDF8")); textSize = 13f; setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(10), dp(10), dp(4))
+            setOnClickListener { dialog.dismiss(); startReplyingTo(msg) }
+        })
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+    }
+
+    private fun sendMessageReaction(msgId: String, emoji: String) {
+        chatAdapter.toggleReaction(msgId, emoji, myUserId)
+        val j = JSONObject().apply {
+            put("t", "MSG_REACT"); put("mid", msgId); put("emoji", emoji); put("uid", myUserId)
+        }.toString()
+        syncClient?.publishCtrl(j)
+    }
+
     override fun onDestroy() {
         if (isFinishing) {
             RoomKeepAliveService.stop(this)
