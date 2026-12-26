@@ -7,7 +7,10 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import android.annotation.SuppressLint
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -174,6 +177,7 @@ class MainActivity : AppCompatActivity() {
     private var lastGuestHardSeekAtMs: Long = 0L
     private var lastHostJumpAtMs: Long = 0L
     private var barrierHoldActive: Boolean = false
+    private var lastBarrierTriggeredAtMs: Long = 0L
     private val bufferingGuests = ConcurrentHashMap<String, Long>()
     private val barrierReleaseTask = Runnable { releaseHostBufferBarrier() }
     private val timeSyncTask = object : Runnable {
@@ -219,10 +223,14 @@ class MainActivity : AppCompatActivity() {
     // Host sync heartbeat every 2 seconds for ultra-tight lockstep viewing
     private val hostHeartbeat = object : Runnable {
         override fun run() {
-            if (isHost && activeSourceType != SourceType.NONE && activeSourceType != SourceType.LOCAL) {
+            if (isHost && activeSourceType != SourceType.NONE && !barrierHoldActive) {
                 broadcastCurrentState(bumpEpoch = false)
             }
-            mainHandler.postDelayed(this, 2000L)
+            val playing = when (activeSourceType) {
+                SourceType.YOUTUBE -> ytIsPlaying
+                else -> exoPlayer?.isPlaying == true
+            }
+            mainHandler.postDelayed(this, if (playing) 2500L else 6000L)
         }
     }
 
@@ -426,9 +434,10 @@ class MainActivity : AppCompatActivity() {
         val okHttp = OkHttpClient.Builder()
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(35, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(4, 3, TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .cookieJar(DriveStreamHelper.cookieJar)
             .addInterceptor(DriveStreamHelper.interceptor)
             .build()
@@ -439,16 +448,17 @@ class MainActivity : AppCompatActivity() {
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
 
-        val loadControl = DefaultLoadControl.Builder()
+        val baseLoadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                30_000,   // minBufferMs: 30s
-                120_000,  // maxBufferMs: 2 full minutes pre-buffered in RAM
-                1_500,    // fast initial playback start (1.5s)
-                2_500     // quick recovery after rebuffer
+                18_000,   // minBufferMs: smooth 18s floor
+                45_000,   // maxBufferMs: cool-run 45s cap (prevents 5G modem overheating)
+                2_500,    // clean initial start cushion (2.5s)
+                6_000     // deep 6s rebuffer cushion (prevents stutter loops on 4G/5G)
             )
-            .setBackBuffer(15_000, true)
+            .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        val loadControl = PauseAwareLoadControl(baseLoadControl)
 
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -467,8 +477,11 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         updateVlcPlayPauseIcon()
-                        if (isHost && !suppressSyncBroadcast && activeSourceType != SourceType.YOUTUBE) {
+                        if (isHost && !suppressSyncBroadcast && !barrierHoldActive && activeSourceType != SourceType.YOUTUBE) {
                             broadcastCurrentState(bumpEpoch = false)
+                            if (!isPlaying && activeSourceType != SourceType.NONE) {
+                                updateSyncPill("⏸ PAUSED • DATA SAVER ON", "#94A3B8")
+                            }
                         }
                     }
 
@@ -716,6 +729,146 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun copyTextToClipboard(label: String, value: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(this, "Copied $label", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showRoomAccessDialog() {
+        fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        fun cardBg(fill: String, stroke: String, r: Int = 14) = GradientDrawable().apply {
+            setColor(Color.parseColor(fill))
+            setStroke(dp(1), Color.parseColor(stroke))
+            cornerRadius = dp(r).toFloat()
+        }
+
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg("#0F172A", "#334155", 20)
+            setPadding(dp(20), dp(20), dp(20), dp(18))
+        }
+
+        val title = TextView(this).apply {
+            text = "🔒 Encrypted Cinema Room"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, Typeface.BOLD)
+        }
+        val subtitle = TextView(this).apply {
+            text = "AES-256-GCM active • Tap any button below to copy or share"
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(14))
+        }
+        root.addView(title)
+        root.addView(subtitle)
+
+        fun buildCopyRow(label: String, value: String): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = cardBg("#1E293B", "#334155", 12)
+                setPadding(dp(14), dp(10), dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10) }
+
+                val col = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    addView(TextView(this@MainActivity).apply {
+                        text = label.uppercase()
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        textSize = 10f
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = value
+                        setTextColor(Color.WHITE)
+                        textSize = 16f
+                        typeface = Typeface.MONOSPACE
+                        setTextIsSelectable(true)
+                    })
+                }
+                val copyBtn = TextView(this@MainActivity).apply {
+                    text = "Copy"
+                    setTextColor(Color.WHITE)
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    background = cardBg("#2563EB", "#3B82F6", 10)
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    setOnClickListener { copyTextToClipboard(label, value) }
+                }
+                addView(col)
+                addView(copyBtn)
+            }
+        }
+
+        root.addView(buildCopyRow("Room Code", currentRoomCode))
+        root.addView(buildCopyRow("Room Password", currentRoomPassword))
+
+        val encodedKey = Uri.encode(currentRoomPassword)
+        val fullInvite = "Join my CineSync Pro Watch Party!\nRoom Code: $currentRoomCode\nPassword: $currentRoomPassword\nDirect Link: cinesync://room/$currentRoomCode?key=$encodedKey"
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+
+            addView(TextView(this@MainActivity).apply {
+                text = "Copy Both"
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                background = cardBg("#1E293B", "#475569", 12)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    copyTextToClipboard("Room Code & Password", "Room Code: $currentRoomCode\nPassword: $currentRoomPassword")
+                }
+            })
+
+            addView(TextView(this@MainActivity).apply {
+                text = "Share Invite"
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                background = cardBg("#EA580C", "#F97316", 12)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    dialog.dismiss()
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, fullInvite)
+                    }
+                    startActivity(Intent.createChooser(intent, "Invite Friends"))
+                }
+            })
+        }
+        root.addView(btnRow)
+
+        val closeBtn = TextView(this).apply {
+            text = "Close"
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 13f
+            setPadding(dp(10), dp(12), dp(10), dp(4))
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(closeBtn)
+
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
     private fun applyHostPermissionUI() {
         val guestSynced = !isHost && activeSourceType == SourceType.LOCAL && (guestUsingLocalCopy || activeLocalUri == null)
         val canControlPlayback = isHost || (activeSourceType == SourceType.LOCAL && !guestSynced)
@@ -847,23 +1000,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnLeaveRoom.setOnClickListener { leaveRoom() }
 
-        binding.tvRoomTitle.setOnClickListener {
-            AlertDialog.Builder(this)
-                .setTitle("🔒 AES-256 Encrypted Room")
-                .setMessage("Room Code: $currentRoomCode\nRoom Password: $currentRoomPassword\n\nAll chat messages, voice notes, photos, video clips, and movie links are end-to-end encrypted with AES-256-GCM.")
-                .setPositiveButton("OK", null)
-                .show()
-        }
-
-        binding.btnShareInvite.setOnClickListener {
-            val encodedKey = Uri.encode(currentRoomPassword)
-            val invite = "Join my AES-256 Encrypted CineSync Pro Watch Party!\nRoom Code: $currentRoomCode\nPassword: $currentRoomPassword\nDirect Link: cinesync://room/$currentRoomCode?key=$encodedKey"
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, invite)
-            }
-            startActivity(Intent.createChooser(intent, "Invite Friends"))
-        }
+        binding.tvRoomTitle.setOnClickListener { showRoomAccessDialog() }
+        binding.btnShareInvite.setOnClickListener { showRoomAccessDialog() }
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -1841,6 +1979,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun broadcastCurrentState(bumpEpoch: Boolean) {
         if (!isHost) return
+        if (barrierHoldActive && !bumpEpoch) return
         if (bumpEpoch) {
             hostSeekEpoch++
             lastHostJumpAtMs = System.currentTimeMillis()
@@ -1941,17 +2080,20 @@ class MainActivity : AppCompatActivity() {
                     val epoch = o.optInt("epoch", -1)
                     runOnUiThread {
                         if (buf) {
-                            val nearJump = System.currentTimeMillis() - lastHostJumpAtMs < 9000L
-                            if (nearJump && epoch == hostSeekEpoch && (exoPlayer?.isPlaying == true || barrierHoldActive)) {
-                                bufferingGuests[gid] = System.currentTimeMillis()
+                            val nowMs = System.currentTimeMillis()
+                            val nearJump = nowMs - lastHostJumpAtMs < 10_000L
+                            val cooldownReady = nowMs - lastBarrierTriggeredAtMs > 20_000L
+                            if ((nearJump || cooldownReady) && epoch == hostSeekEpoch && (exoPlayer?.isPlaying == true || barrierHoldActive)) {
+                                bufferingGuests[gid] = nowMs
                                 if (!barrierHoldActive) {
                                     barrierHoldActive = true
+                                    lastBarrierTriggeredAtMs = nowMs
                                     suppressSyncBroadcast = true
                                     exoPlayer?.playWhenReady = false
                                     mainHandler.postDelayed({ suppressSyncBroadcast = false }, 250L)
                                     updateSyncPill("SYNCING $gname'S BUFFER...", "#F59E0B")
                                     mainHandler.removeCallbacks(barrierReleaseTask)
-                                    mainHandler.postDelayed(barrierReleaseTask, 4000L)
+                                    mainHandler.postDelayed(barrierReleaseTask, 5000L)
                                 }
                             }
                         } else {
@@ -2104,31 +2246,43 @@ class MainActivity : AppCompatActivity() {
                 val driftMs = targetPosMs - player.currentPosition
                 val absDrift = abs(driftMs)
                 val now = System.currentTimeMillis()
-                val canHardSeek = forceSeek || hostJumped || (absDrift > 2500L && (now - lastGuestHardSeekAtMs > 4000L))
+                // Never skip continuous scenes on minor lag: only hard-seek on explicit Host seek, Sync Now, or >15s desync
+                val canHardSeek = forceSeek || hostJumped || (absDrift > 15_000L && (now - lastGuestHardSeekAtMs > 10_000L))
 
                 when {
+                    !state.isPlaying -> {
+                        if (player.playbackParameters.speed != 1.0f) {
+                            player.playbackParameters = PlaybackParameters(1.0f)
+                        }
+                        if (forceSeek || hostJumped || absDrift > 1500L) {
+                            player.seekTo(targetPosMs)
+                        }
+                        updateSyncPill("⏸ PAUSED • DATA SAVER ON", "#94A3B8")
+                    }
                     canHardSeek -> {
                         lastGuestHardSeekAtMs = now
                         player.playbackParameters = PlaybackParameters(1.0f)
                         player.seekTo(targetPosMs)
-                        updateSyncPill("FRAME-LOCKED TO HOST", "#22D3EE")
+                        updateSyncPill("🔒 FRAME-LOCKED TO HOST", "#22D3EE")
                     }
-                    absDrift in 120L..2500L && state.isPlaying -> {
-                        val delta = if (absDrift > 500L) 0.05f else 0.02f
+                    absDrift in 150L..15_000L -> {
+                        val delta = when {
+                            absDrift > 2500L -> 0.08f
+                            absDrift > 600L -> 0.05f
+                            else -> 0.02f
+                        }
                         val speed = if (driftMs > 0) 1.0f + delta else 1.0f - delta
                         if (player.playbackParameters.speed != speed) {
                             player.playbackParameters = PlaybackParameters(speed)
                         }
-                        updateSyncPill("BUTTER GLIDE (${absDrift}ms)", "#22C55E")
+                        val label = if (absDrift > 2500L) "⚡ SMOOTH CATCH-UP" else "✨ BUTTER SYNC (${absDrift}ms)"
+                        updateSyncPill(label, "#22C55E")
                     }
                     else -> {
                         if (player.playbackParameters.speed != 1.0f) {
                             player.playbackParameters = PlaybackParameters(1.0f)
                         }
-                        updateSyncPill(
-                            if (state.isPlaying) "FRAME LOCKED (${absDrift}ms)" else "PAUSED BY HOST",
-                            "#22C55E"
-                        )
+                        updateSyncPill("🔒 FRAME LOCKED (${absDrift}ms)", "#22C55E")
                     }
                 }
             }

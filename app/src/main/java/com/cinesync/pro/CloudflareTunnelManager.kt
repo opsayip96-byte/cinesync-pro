@@ -87,7 +87,7 @@ class CloudflareTunnelManager(private val context: Context) {
                 "--config", configFile.absolutePath,
                 "--protocol", "http2",
                 "--edge-ip-version", "4",
-                "--ha-connections", "2",
+                "--ha-connections", "1",
                 "--no-autoupdate"
             )
             for (ip in edgeIps.take(4)) {

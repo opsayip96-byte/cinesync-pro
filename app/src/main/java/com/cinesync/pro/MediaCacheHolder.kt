@@ -13,7 +13,7 @@ import java.io.File
 
 @OptIn(UnstableApi::class)
 object MediaCacheHolder {
-    private const val MAX_CACHE_BYTES = 256L * 1024L * 1024L // 256 MB LRU disk cache
+    private const val MAX_CACHE_BYTES = 128L * 1024L * 1024L // 256 MB LRU disk cache
     private const val FRAGMENT_BYTES = 5L * 1024L * 1024L
 
     @Volatile

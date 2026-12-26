@@ -102,6 +102,7 @@ class LocalMediaServer(private val context: Context) {
             try {
                 s.soTimeout = 20_000
                 s.tcpNoDelay = true
+                try { s.sendBufferSize = 128 * 1024 } catch (_: Exception) {}
                 val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
                 val reqLine = reader.readLine() ?: return
                 val parts = reqLine.trim().split(" ")
@@ -119,7 +120,7 @@ class LocalMediaServer(private val context: Context) {
                     }
                 }
 
-                val out = BufferedOutputStream(s.getOutputStream(), 128 * 1024)
+                val out = BufferedOutputStream(s.getOutputStream(), 64 * 1024)
                 val uri = activeUri
                 if (uri == null || path != "/stream/$activeToken") {
                     writeSimple(out, "403 Forbidden", "Forbidden"); return
@@ -176,7 +177,7 @@ class LocalMediaServer(private val context: Context) {
                         if (method == "HEAD") return
 
                         ch.position(start)
-                        val buf = ByteArray(128 * 1024)
+                        val buf = ByteArray(64 * 1024)
                         val bb = ByteBuffer.wrap(buf)
                         var rem = len
                         while (rem > 0L && running) {

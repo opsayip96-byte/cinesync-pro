@@ -55,9 +55,9 @@ class RoomKeepAliveService : Service() {
                 if (n.startsWith("voice_") || n.startsWith("play_voice_") ||
                     n.startsWith("chat_media_") || n.startsWith("enc_vid_") ||
                     n.startsWith("dl_enc_") || n.startsWith("dec_vid_") ||
-                    n.startsWith("cinesync_sub_")
+                    n.startsWith("cinesync_sub_") || n == "cftunnel"
                 ) {
-                    f.delete()
+                    f.deleteRecursively()
                 }
             }
         } catch (_: Exception) {}
