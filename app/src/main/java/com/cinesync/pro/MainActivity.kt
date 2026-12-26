@@ -2,6 +2,12 @@
 
 package com.cinesync.pro
 
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.util.Rational
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONArray
 import android.Manifest
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -175,6 +181,43 @@ class MainActivity : AppCompatActivity() {
     private var hostClockOffsetMs: Long = 0L
     private var hasClockOffset: Boolean = false
     private var bestClockRttMs: Long = Long.MAX_VALUE
+    private var curtainActive: Boolean = false
+    private var curtainGoAtLocalMs: Long = 0L
+    private var curtainLastNum: Int = -1
+    private var bypassHostLoadHooks: Boolean = false
+    private var pendingReplyMsg: ChatMessage? = null
+    private var latestGuestDriftMs: Long = 0L
+    private var latestSyncStatusLabel: String = "Ready"
+    private val upNextQueue = mutableListOf<UpNextItem>()
+    private val roomMembers = ConcurrentHashMap<String, MemberPresence>()
+    private var lastResumeSavedAtMs: Long = 0L
+    private val presenceTask = object : Runnable {
+        override fun run() {
+            if (currentRoomCode.isNotBlank() && syncClient != null) {
+                broadcastMyPresence()
+                mainHandler.postDelayed(this, 5000L)
+            }
+        }
+    }
+    private val curtainTickTask = object : Runnable {
+        override fun run() {
+            if (!curtainActive) return
+            val rem = curtainGoAtLocalMs - System.currentTimeMillis()
+            if (rem <= 0L) {
+                finishCurtainAndPlay()
+                return
+            }
+            val sec = ((rem + 999L) / 1000L).toInt().coerceIn(1, 5)
+            if (sec != curtainLastNum) {
+                curtainLastNum = sec
+                binding.tvCurtainNumber.text = sec.toString()
+                binding.tvCurtainNumber.scaleX = 1.45f
+                binding.tvCurtainNumber.scaleY = 1.45f
+                binding.tvCurtainNumber.animate().scaleX(1f).scaleY(1f).setDuration(260L).start()
+            }
+            mainHandler.postDelayed(this, 90L)
+        }
+    }
     private var lastGuestHardSeekAtMs: Long = 0L
     private var lastHostJumpAtMs: Long = 0L
     private var barrierHoldActive: Boolean = false
@@ -229,8 +272,9 @@ class MainActivity : AppCompatActivity() {
     // Host sync heartbeat every 2 seconds for ultra-tight lockstep viewing
     private val hostHeartbeat = object : Runnable {
         override fun run() {
-            if (isHost && activeSourceType != SourceType.NONE && !barrierHoldActive) {
+            if (isHost && activeSourceType != SourceType.NONE && !barrierHoldActive && !curtainActive) {
                 broadcastCurrentState(bumpEpoch = false)
+                maybeAutoSaveResumeProgress()
             }
             val playing = when (activeSourceType) {
                 SourceType.YOUTUBE -> ytIsPlaying
@@ -421,7 +465,12 @@ class MainActivity : AppCompatActivity() {
         chatAdapter = ChatAdapter(
             onPlayVoiceClick = { msg, pos -> toggleVoiceMessagePlayback(msg, pos) },
             onImageClick = { msg -> openChatImageDialog(msg) },
-            onVideoClick = { msg -> openChatVideoDialog(msg) }
+            onVideoClick = { msg -> openChatVideoDialog(msg) },
+            onBookmarkClick = { posMs, fmt -> handleBookmarkJump(posMs, fmt) },
+            onPollVoteClick = { msg, optIdx -> sendPollVote(msg.msgId, optIdx) },
+            onMessageLongClick = { msg -> showMessageActionPicker(msg) },
+            onReactionChipClick = { msg, emoji -> sendMessageReaction(msg.msgId, emoji) },
+            myUserIdProvider = { myUserId }
         )
         binding.rvChat.layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
@@ -507,11 +556,16 @@ class MainActivity : AppCompatActivity() {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (!isHost && activeSourceType != SourceType.NONE && activeSourceType != SourceType.YOUTUBE) {
                             if (playbackState == Player.STATE_BUFFERING) {
+                                latestSyncStatusLabel = "Buffering"
                                 sendGuestBufferStatus(true)
                             } else if (playbackState == Player.STATE_READY) {
+                                latestSyncStatusLabel = "Synced"
                                 sendGuestBufferStatus(false)
                                 latestRemoteState?.let { applyRemoteState(it, forceSeek = false) }
                             }
+                        }
+                        if (isHost && playbackState == Player.STATE_ENDED && !curtainActive) {
+                            playNextInQueueIfAvailable()
                         }
                     }
 
@@ -882,6 +936,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvGuestPlaybackNotice.visibility = if (canControlPlayback) View.GONE else View.VISIBLE
         binding.vlcSeekBar.isEnabled = canControlPlayback
         binding.mediaUrlBar.visibility = if (isHost) View.VISIBLE else View.GONE
+        binding.btnQueue.visibility = if (isHost) View.VISIBLE else View.GONE
 
         if (!isHost && activeSourceType == SourceType.NONE) {
             binding.tvStageStatusTitle.text = "WAITING FOR HOST"
@@ -1008,6 +1063,13 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvRoomTitle.setOnClickListener { showRoomAccessDialog() }
         binding.btnShareInvite.setOnClickListener { showRoomAccessDialog() }
+        binding.btnRoster.setOnClickListener { showSyncRadarDialog() }
+        binding.btnQueue.setOnClickListener { showUpNextQueueDialog() }
+        binding.btnPip.setOnClickListener { enterCinemaPip() }
+        binding.btnBookmark.setOnClickListener { showCreateBookmarkDialog() }
+        binding.btnCreatePoll.setOnClickListener { showCreatePollDialog() }
+        binding.btnCancelReply.setOnClickListener { clearPendingReply() }
+        setupChatSwipeToReply()
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -1751,6 +1813,11 @@ class MainActivity : AppCompatActivity() {
         hostClockOffsetMs = 0L
         bestClockRttMs = Long.MAX_VALUE
         bufferingGuests.clear()
+        roomMembers.clear()
+        upNextQueue.clear()
+        updateQueueBadge()
+        mainHandler.removeCallbacks(presenceTask)
+        mainHandler.postDelayed(presenceTask, 900L)
         if (isHost) {
             mainHandler.postDelayed(hostHeartbeat, 1500L)
             prewarmHostLocalTunnel()
@@ -1773,7 +1840,17 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(hostHeartbeat)
         mainHandler.removeCallbacks(timeSyncTask)
         mainHandler.removeCallbacks(guestLocalRetryTask)
+        saveCurrentResumeProgress()
+        sendLeavePresence()
+        mainHandler.removeCallbacks(presenceTask)
+        mainHandler.removeCallbacks(curtainTickTask)
         mainHandler.removeCallbacks(barrierReleaseTask)
+        curtainActive = false
+        binding.curtainOverlay.visibility = View.GONE
+        clearPendingReply()
+        roomMembers.clear()
+        upNextQueue.clear()
+        updateQueueBadge()
         barrierHoldActive = false
         bufferingGuests.clear()
         cloudflareTunnel?.stop()
@@ -1809,6 +1886,10 @@ class MainActivity : AppCompatActivity() {
         autoPlay: Boolean,
         shouldBroadcast: Boolean
     ) {
+        if (isHost && shouldBroadcast && !bypassHostLoadHooks) {
+            handleHostLoadOnlineMedia(media, startPosMs)
+            return
+        }
         activeSourceType = media.sourceType
         activeRawInput = media.rawInput
         activePlayableUrlOrId = media.playableUrlOrId
@@ -1905,9 +1986,23 @@ class MainActivity : AppCompatActivity() {
             binding.tvVlcTitle.text = session.displayName
             applyHostPermissionUI()
 
-            exoPlayer?.apply { setMediaItem(MediaItem.fromUri(uri), 0L); prepare(); playWhenReady = true }
-            showVlcControls()
-            broadcastCurrentState(bumpEpoch = true)
+            val resumeKey = CinemaExtrasManager.buildResumeKey(SourceType.LOCAL, activeRawInput, session.displayName)
+            val savedMs = CinemaExtrasManager.getResumePosition(this, resumeKey)
+            val startLocalWithPos: (Long) -> Unit = { startMs ->
+                curtainActive = true
+                exoPlayer?.apply { setMediaItem(MediaItem.fromUri(uri), startMs); prepare(); playWhenReady = false }
+                showVlcControls()
+                broadcastCurrentState(bumpEpoch = true)
+                launchSyncedCurtainAsHost(session.displayName, startMs)
+            }
+            if (savedMs > 15_000L) {
+                showResumePromptDialog(session.displayName, savedMs, { startLocalWithPos(savedMs) }, {
+                    CinemaExtrasManager.clearResumePosition(this, resumeKey)
+                    startLocalWithPos(0L)
+                })
+            } else {
+                startLocalWithPos(0L)
+            }
 
             if (prewarmedBase != null) {
                 updateSyncPill("🌍 INSTANT GLOBAL STREAM", "#22C55E")
@@ -2024,7 +2119,7 @@ class MainActivity : AppCompatActivity() {
         }
         val playing = when (activeSourceType) {
             SourceType.YOUTUBE -> ytIsPlaying
-            else -> (exoPlayer?.playWhenReady == true) && !barrierHoldActive
+            else -> (exoPlayer?.playWhenReady == true) && !barrierHoldActive && !curtainActive
         }
         val effectivePlayable = if (activeSourceType == SourceType.LOCAL) {
             localMediaServer?.getAllStreamUrlsString()?.also { activePlayableUrlOrId = it } ?: activePlayableUrlOrId
@@ -2136,6 +2231,51 @@ class MainActivity : AppCompatActivity() {
                                 releaseHostBufferBarrier()
                             }
                         }
+                    }
+                }
+                "CURTAIN" -> if (!isHost) {
+                    val title = o.optString("title", "Cinema Movie")
+                    val goHost = o.optLong("go", 0L)
+                    val localGo = goHost - (if (hasClockOffset) hostClockOffsetMs else 0L)
+                    if (localGo > System.currentTimeMillis() + 300L) {
+                        runOnUiThread { startCurtainOverlay(title, localGo) }
+                    }
+                }
+                "PRES" -> {
+                    val uid = o.optString("id")
+                    if (uid.isNotBlank()) {
+                        roomMembers[uid] = MemberPresence(
+                            userId = uid,
+                            name = o.optString("name", "Guest"),
+                            isHost = o.optBoolean("host", false),
+                            status = o.optString("st", "Synced"),
+                            driftMs = o.optLong("drift", 0L),
+                            lastSeenMs = System.currentTimeMillis()
+                        )
+                        runOnUiThread { refreshRosterBadge() }
+                    }
+                }
+                "LEAVE" -> {
+                    val uid = o.optString("id")
+                    if (uid.isNotBlank()) {
+                        roomMembers.remove(uid)
+                        runOnUiThread { refreshRosterBadge() }
+                    }
+                }
+                "VOTE" -> {
+                    val pid = o.optString("pid")
+                    val uid = o.optString("uid")
+                    val opt = o.optInt("opt", -1)
+                    if (pid.isNotBlank() && uid.isNotBlank() && opt >= 0) {
+                        runOnUiThread { chatAdapter.recordPollVote(pid, uid, opt) }
+                    }
+                }
+                "MSG_REACT" -> {
+                    val mid = o.optString("mid")
+                    val emoji = o.optString("emoji")
+                    val uid = o.optString("uid")
+                    if (mid.isNotBlank() && emoji.isNotBlank() && uid.isNotBlank()) {
+                        runOnUiThread { chatAdapter.toggleReaction(mid, emoji, uid) }
                     }
                 }
             }
@@ -2280,8 +2420,9 @@ class MainActivity : AppCompatActivity() {
                 updateSyncPill("SYNCED (YT • ${abs(driftMs)}ms)", "#22C55E")
             } else {
                 val player = exoPlayer ?: return
-                if (player.playWhenReady != state.isPlaying) {
-                    player.playWhenReady = state.isPlaying
+                val desiredPlay = state.isPlaying && !curtainActive
+                if (player.playWhenReady != desiredPlay) {
+                    player.playWhenReady = desiredPlay
                 }
                 if (player.playbackState == Player.STATE_BUFFERING && !forceSeek && !hostJumped) {
                     updateSyncPill("FILLING BUTTER BUFFER...", "#F59E0B")
@@ -2290,6 +2431,12 @@ class MainActivity : AppCompatActivity() {
 
                 val driftMs = targetPosMs - player.currentPosition
                 val absDrift = abs(driftMs)
+                latestGuestDriftMs = absDrift
+                latestSyncStatusLabel = when {
+                    !state.isPlaying -> "Paused"
+                    absDrift > 1500L -> "Catching up"
+                    else -> "Locked"
+                }
                 val now = System.currentTimeMillis()
                 // Never skip continuous scenes: only hard-seek on Host scrub, Sync Now, or extreme >18s desync
                 val canHardSeek = forceSeek || hostJumped || (absDrift > 18_000L && (now - lastGuestHardSeekAtMs > 12_000L))
@@ -2389,13 +2536,27 @@ class MainActivity : AppCompatActivity() {
         val text = binding.etChatInput.text.toString().trim()
         if (text.isEmpty()) return
         binding.etChatInput.setText("")
+        val reply = pendingReplyMsg
+        val replyPreview = reply?.let {
+            when (it.mediaType) {
+                "VOICE" -> "🎤 Voice message"
+                "IMAGE" -> "📷 Photo"
+                "VIDEO" -> "🎬 Video"
+                "BOOKMARK" -> "📌 ${it.text}"
+                "POLL" -> "📊 ${it.text}"
+                else -> it.text
+            }.take(70)
+        } ?: ""
         val msg = ChatMessage(
             senderId = myUserId,
             senderName = myDisplayName,
             isHost = isHost,
             text = text,
-            timestampMs = System.currentTimeMillis()
+            timestampMs = System.currentTimeMillis(),
+            replyToName = reply?.senderName ?: "",
+            replyToText = replyPreview
         )
+        clearPendingReply()
         syncClient?.publishChat(msg.toJson())
     }
 

@@ -1,6 +1,7 @@
 package com.cinesync.pro
 
 import org.json.JSONObject
+import java.util.UUID
 
 enum class SourceType {
     NONE, YOUTUBE, DRIVE, DIRECT, LOCAL
@@ -63,9 +64,12 @@ data class ChatMessage(
     val text: String,
     val timestampMs: Long,
     val isSystem: Boolean = false,
-    val mediaType: String = "TEXT",      // TEXT, VOICE, IMAGE, VIDEO
-    val mediaUrl: String = "",           // HTTPS URL or base64://... fallback
-    val mediaMeta: String = ""           // Duration or file size label
+    val mediaType: String = "TEXT", // TEXT, VOICE, IMAGE, VIDEO, BOOKMARK, POLL
+    val mediaUrl: String = "",
+    val mediaMeta: String = "",
+    val msgId: String = UUID.randomUUID().toString().replace("-", "").take(10),
+    val replyToName: String = "",
+    val replyToText: String = ""
 ) {
     fun toJson(): String = JSONObject().apply {
         put("sid", senderId)
@@ -74,24 +78,33 @@ data class ChatMessage(
         put("text", text)
         put("ts", timestampMs)
         put("sys", isSystem)
+        put("mid", msgId)
         if (mediaType != "TEXT") put("mt", mediaType)
         if (mediaUrl.isNotEmpty()) put("mu", mediaUrl)
         if (mediaMeta.isNotEmpty()) put("mm", mediaMeta)
+        if (replyToName.isNotEmpty()) put("rn", replyToName)
+        if (replyToText.isNotEmpty()) put("rt", replyToText)
     }.toString()
 
     companion object {
         fun fromJson(json: String): ChatMessage? = try {
             val o = JSONObject(json)
+            val sid = o.optString("sid", "")
+            val ts = o.optLong("ts", System.currentTimeMillis())
+            val mid = o.optString("mid", "").ifBlank { "${sid}_$ts" }
             ChatMessage(
-                senderId = o.optString("sid", ""),
+                senderId = sid,
                 senderName = o.optString("name", "Guest"),
                 isHost = o.optBoolean("host", false),
                 text = o.optString("text", ""),
-                timestampMs = o.optLong("ts", System.currentTimeMillis()),
+                timestampMs = ts,
                 isSystem = o.optBoolean("sys", false),
                 mediaType = o.optString("mt", "TEXT"),
                 mediaUrl = o.optString("mu", ""),
-                mediaMeta = o.optString("mm", "")
+                mediaMeta = o.optString("mm", ""),
+                msgId = mid,
+                replyToName = o.optString("rn", ""),
+                replyToText = o.optString("rt", "")
             )
         } catch (_: Exception) {
             null

@@ -3,20 +3,24 @@ package com.cinesync.pro
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.util.LruCache
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,10 +31,17 @@ import kotlin.math.abs
 class ChatAdapter(
     private val onPlayVoiceClick: (ChatMessage, Int) -> Unit,
     private val onImageClick: (ChatMessage) -> Unit,
-    private val onVideoClick: (ChatMessage) -> Unit
+    private val onVideoClick: (ChatMessage) -> Unit,
+    private val onBookmarkClick: (Long, String) -> Unit = { _, _ -> },
+    private val onPollVoteClick: (ChatMessage, Int) -> Unit = { _, _ -> },
+    private val onMessageLongClick: (ChatMessage) -> Unit = {},
+    private val onReactionChipClick: (ChatMessage, String) -> Unit = { _, _ -> },
+    private val myUserIdProvider: () -> String = { "" }
 ) : RecyclerView.Adapter<ChatAdapter.ChatVH>() {
 
     private val items = mutableListOf<ChatMessage>()
+    private val pollVotes = HashMap<String, MutableMap<String, Int>>() // pollMsgId -> (uid -> optIdx)
+    private val reactionsMap = HashMap<String, MutableMap<String, MutableSet<String>>>() // msgId -> (emoji -> uids)
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val namePalette = listOf("#FF9E2C", "#A78BFA", "#F472B6", "#38BDF8", "#34D399", "#FB7185")
     private var lastAnimatedIndex = -1
@@ -42,7 +53,6 @@ class ChatAdapter(
         .readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
-
     private val bitmapCache = object : LruCache<String, Bitmap>(24) {}
 
     var playingVoiceIndex: Int = -1
@@ -53,7 +63,10 @@ class ChatAdapter(
             if (value in items.indices) notifyItemChanged(value)
         }
 
+    fun getItemAt(pos: Int): ChatMessage? = items.getOrNull(pos)
+
     fun addMessage(msg: ChatMessage) {
+        if (items.any { it.msgId == msg.msgId && msg.msgId.isNotBlank() }) return
         items.add(msg)
         if (items.size > 200) {
             items.removeAt(0)
@@ -65,8 +78,26 @@ class ChatAdapter(
         notifyItemInserted(items.size - 1)
     }
 
+    fun recordPollVote(pollMsgId: String, voterId: String, optionIndex: Int) {
+        val map = pollVotes.getOrPut(pollMsgId) { HashMap() }
+        map[voterId] = optionIndex
+        val idx = items.indexOfFirst { it.msgId == pollMsgId }
+        if (idx >= 0) notifyItemChanged(idx)
+    }
+
+    fun toggleReaction(msgId: String, emoji: String, voterId: String) {
+        val byEmoji = reactionsMap.getOrPut(msgId) { LinkedHashMap() }
+        val users = byEmoji.getOrPut(emoji) { LinkedHashSet() }
+        if (!users.add(voterId)) users.remove(voterId)
+        if (users.isEmpty()) byEmoji.remove(emoji)
+        val idx = items.indexOfFirst { it.msgId == msgId }
+        if (idx >= 0) notifyItemChanged(idx)
+    }
+
     fun clear() {
         items.clear()
+        pollVotes.clear()
+        reactionsMap.clear()
         playingVoiceIndex = -1
         lastAnimatedIndex = -1
         notifyDataSetChanged()
@@ -80,7 +111,6 @@ class ChatAdapter(
     override fun onBindViewHolder(holder: ChatVH, position: Int) {
         val m = items[position]
 
-        // Compact centered notice pill for joins & system messages
         if (m.isSystem && m.mediaType == "TEXT") {
             holder.llUserBubble.visibility = View.GONE
             holder.llSystemNotice.visibility = View.VISIBLE
@@ -93,16 +123,39 @@ class ChatAdapter(
             holder.tvSender.text = m.senderName
             holder.tvHostBadge.visibility = if (m.isHost) View.VISIBLE else View.GONE
             holder.tvTime.text = timeFmt.format(Date(m.timestampMs))
-            val colorIdx = abs(m.senderName.hashCode()) % namePalette.size
-            holder.tvSender.setTextColor(Color.parseColor(namePalette[colorIdx]))
+            holder.tvSender.setTextColor(Color.parseColor(namePalette[abs(m.senderName.hashCode()) % namePalette.size]))
             holder.tvBody.setTextColor(Color.parseColor("#F8FAFC"))
+
+            // Quoted reply preview
+            if (m.replyToName.isNotBlank()) {
+                holder.llReplyQuote.visibility = View.VISIBLE
+                holder.tvReplyAuthor.text = "↩ ${m.replyToName}"
+                holder.tvReplyText.text = m.replyToText
+            } else {
+                holder.llReplyQuote.visibility = View.GONE
+            }
 
             holder.tvBody.visibility = View.GONE
             holder.voiceBox.visibility = View.GONE
             holder.ivImage.visibility = View.GONE
             holder.videoBox.visibility = View.GONE
+            holder.bookmarkCard.visibility = View.GONE
+            holder.pollContainer.visibility = View.GONE
 
             when (m.mediaType) {
+                "BOOKMARK" -> {
+                    holder.bookmarkCard.visibility = View.VISIBLE
+                    val parts = m.mediaMeta.split("|")
+                    val posMs = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+                    val fmt = parts.getOrNull(1) ?: CinemaExtrasManager.formatTimeMs(posMs)
+                    holder.tvBookmarkTime.text = "📌 $fmt"
+                    holder.tvBookmarkLabel.text = m.text.ifBlank { "Bookmarked Scene" }
+                    holder.bookmarkCard.setOnClickListener { onBookmarkClick(posMs, fmt) }
+                }
+                "POLL" -> {
+                    holder.pollContainer.visibility = View.VISIBLE
+                    bindPoll(holder, m)
+                }
                 "VOICE" -> {
                     holder.voiceBox.visibility = View.VISIBLE
                     val isPlayingThis = position == playingVoiceIndex
@@ -112,20 +165,14 @@ class ChatAdapter(
                     holder.voiceBox.setOnClickListener { onPlayVoiceClick(m, holder.bindingAdapterPosition) }
                 }
                 "IMAGE" -> {
-                    if (m.text.isNotBlank()) {
-                        holder.tvBody.visibility = View.VISIBLE
-                        holder.tvBody.text = m.text
-                    }
+                    if (m.text.isNotBlank()) { holder.tvBody.visibility = View.VISIBLE; holder.tvBody.text = m.text }
                     holder.ivImage.visibility = View.VISIBLE
                     holder.ivImage.setImageDrawable(null)
                     loadChatBitmap(m.mediaUrl, holder.ivImage)
                     holder.ivImage.setOnClickListener { onImageClick(m) }
                 }
                 "VIDEO" -> {
-                    if (m.text.isNotBlank()) {
-                        holder.tvBody.visibility = View.VISIBLE
-                        holder.tvBody.text = m.text
-                    }
+                    if (m.text.isNotBlank()) { holder.tvBody.visibility = View.VISIBLE; holder.tvBody.text = m.text }
                     holder.videoBox.visibility = View.VISIBLE
                     holder.tvVideoMeta.text = if (m.mediaMeta.isNotBlank()) "${m.mediaMeta} • Tap to play" else "Tap to watch in popup player"
                     holder.videoBox.setOnClickListener { onVideoClick(m) }
@@ -135,22 +182,130 @@ class ChatAdapter(
                     holder.tvBody.text = m.text
                 }
             }
+
+            // Long-press bubble to react or reply
+            holder.llUserBubble.setOnLongClickListener {
+                onMessageLongClick(m)
+                true
+            }
+
+            bindReactionChips(holder, m)
         }
 
-        // Smooth lightweight slide-and-fade entrance for new messages
         if (position > lastAnimatedIndex) {
             lastAnimatedIndex = position
             holder.itemView.alpha = 0f
             holder.itemView.translationY = 18f
-            holder.itemView.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(210L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
+            holder.itemView.animate().alpha(1f).translationY(0f).setDuration(200L)
+                .setInterpolator(DecelerateInterpolator()).start()
         } else {
             holder.itemView.alpha = 1f
             holder.itemView.translationY = 0f
+        }
+    }
+
+    private fun bindPoll(holder: ChatVH, m: ChatMessage) {
+        val ctx = holder.itemView.context
+        val d = ctx.resources.displayMetrics.density
+        holder.tvPollQuestion.text = "📊 ${m.text}"
+        holder.llPollOptions.removeAllViews()
+
+        val options = mutableListOf<String>()
+        try {
+            val arr = JSONArray(m.mediaMeta)
+            for (i in 0 until arr.length()) options.add(arr.optString(i))
+        } catch (_: Exception) {}
+
+        val votes = pollVotes[m.msgId] ?: emptyMap()
+        val totalVotes = votes.size
+        val myUid = myUserIdProvider()
+        val myChoice = votes[myUid]
+
+        options.forEachIndexed { idx, optLabel ->
+            val count = votes.values.count { it == idx }
+            val pct = if (totalVotes > 0) (count * 100) / totalVotes else 0
+            val isMine = myChoice == idx
+
+            val rowFrame = FrameLayout(ctx).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#0F172A"))
+                    setStroke((1 * d).toInt(), Color.parseColor(if (isMine) "#38BDF8" else "#334155"))
+                    cornerRadius = 8f * d
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, (36 * d).toInt()
+                ).apply { bottomMargin = (6 * d).toInt() }
+                setOnClickListener { onPollVoteClick(m, idx) }
+            }
+
+            // Proportional fill bar
+            val fillRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            val filled = View(ctx).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isMine) "#4D38BDF8" else "#336366F1"))
+                    cornerRadius = 7f * d
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct.toFloat())
+            }
+            val empty = View(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, (100 - pct).toFloat())
+            }
+            fillRow.addView(filled)
+            fillRow.addView(empty)
+            rowFrame.addView(fillRow)
+
+            val labelRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((10 * d).toInt(), 0, (10 * d).toInt(), 0)
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            labelRow.addView(TextView(ctx).apply {
+                text = if (isMine) "✓ $optLabel" else optLabel
+                setTextColor(Color.WHITE)
+                textSize = 12.5f
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            labelRow.addView(TextView(ctx).apply {
+                text = if (totalVotes > 0) "$pct% ($count)" else "Tap to vote"
+                setTextColor(Color.parseColor(if (isMine) "#38BDF8" else "#94A3B8"))
+                textSize = 11f
+            })
+            rowFrame.addView(labelRow)
+            holder.llPollOptions.addView(rowFrame)
+        }
+        holder.tvPollFooter.text = if (totalVotes == 1) "1 vote • Tap any option to change" else "$totalVotes votes • Live room poll"
+    }
+
+    private fun bindReactionChips(holder: ChatVH, m: ChatMessage) {
+        val byEmoji = reactionsMap[m.msgId]
+        if (byEmoji.isNullOrEmpty()) {
+            holder.llReactionChips.visibility = View.GONE
+            return
+        }
+        val ctx = holder.itemView.context
+        val d = ctx.resources.displayMetrics.density
+        val myUid = myUserIdProvider()
+        holder.llReactionChips.visibility = View.VISIBLE
+        holder.llReactionChips.removeAllViews()
+
+        for ((emoji, users) in byEmoji) {
+            val mine = users.contains(myUid)
+            val chip = TextView(ctx).apply {
+                text = "$emoji ${users.size}"
+                textSize = 11.5f
+                setTextColor(Color.parseColor(if (mine) "#E0F2FE" else "#CBD5E1"))
+                setBackgroundResource(if (mine) R.drawable.bg_reaction_chip_mine else R.drawable.bg_reaction_chip)
+                setPadding((8 * d).toInt(), (3 * d).toInt(), (8 * d).toInt(), (3 * d).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (5 * d).toInt() }
+                setOnClickListener { onReactionChipClick(m, emoji) }
+            }
+            holder.llReactionChips.addView(chip)
         }
     }
 
@@ -187,12 +342,23 @@ class ChatAdapter(
         val tvSender: TextView = view.findViewById(R.id.tvSenderName)
         val tvHostBadge: TextView = view.findViewById(R.id.tvHostBadge)
         val tvTime: TextView = view.findViewById(R.id.tvTimestamp)
+        val llReplyQuote: LinearLayout = view.findViewById(R.id.llReplyQuote)
+        val tvReplyAuthor: TextView = view.findViewById(R.id.tvReplyAuthor)
+        val tvReplyText: TextView = view.findViewById(R.id.tvReplyText)
         val tvBody: TextView = view.findViewById(R.id.tvMessageBody)
+        val bookmarkCard: LinearLayout = view.findViewById(R.id.bookmarkCard)
+        val tvBookmarkTime: TextView = view.findViewById(R.id.tvBookmarkTime)
+        val tvBookmarkLabel: TextView = view.findViewById(R.id.tvBookmarkLabel)
+        val pollContainer: LinearLayout = view.findViewById(R.id.pollContainer)
+        val tvPollQuestion: TextView = view.findViewById(R.id.tvPollQuestion)
+        val llPollOptions: LinearLayout = view.findViewById(R.id.llPollOptions)
+        val tvPollFooter: TextView = view.findViewById(R.id.tvPollFooter)
         val voiceBox: LinearLayout = view.findViewById(R.id.voiceBubbleContainer)
         val btnPlayVoice: TextView = view.findViewById(R.id.btnPlayVoice)
         val tvVoiceDuration: TextView = view.findViewById(R.id.tvVoiceDuration)
         val ivImage: ImageView = view.findViewById(R.id.ivChatImage)
         val videoBox: LinearLayout = view.findViewById(R.id.videoBubbleContainer)
         val tvVideoMeta: TextView = view.findViewById(R.id.tvVideoMeta)
+        val llReactionChips: LinearLayout = view.findViewById(R.id.llReactionChips)
     }
 }
