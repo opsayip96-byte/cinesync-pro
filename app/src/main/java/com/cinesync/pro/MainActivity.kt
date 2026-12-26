@@ -2938,9 +2938,7 @@ class MainActivity : AppCompatActivity() {
         val fmt = CinemaExtrasManager.formatTimeMs(savedMs)
         AlertDialog.Builder(this)
             .setTitle("⏯ Resume Movie?")
-            .setMessage("'$title' was previously watched up to $fmt.
-
-Resume the whole room from $fmt or start from the beginning?")
+            .setMessage("'$title' was previously watched up to $fmt.\n\nResume the whole room from $fmt or start from the beginning?")
             .setCancelable(false)
             .setPositiveButton("Resume $fmt") { _, _ -> onResume() }
             .setNegativeButton("Start Over") { _, _ -> onStartOver() }
