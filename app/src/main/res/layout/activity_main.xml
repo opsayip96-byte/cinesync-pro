@@ -578,59 +578,66 @@ or pick a local video file to watch."
                         android:id="@+id/vlcFullscreenEmojiBar"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="center_horizontal"
-                        android:layout_marginBottom="6dp"
+                        android:layout_gravity="end"
+                        android:layout_marginEnd="2dp"
+                        android:layout_marginBottom="8dp"
                         android:background="@drawable/bg_status_pill"
-                        android:gravity="center"
+                        android:elevation="4dp"
+                        android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="3dp"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="2dp"
                         android:visibility="gone">
 
                         <TextView
                             android:id="@+id/fsReactFire"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:paddingHorizontal="11dp"
-                            android:paddingVertical="3dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
                             android:text="🔥"
-                            android:textSize="20sp" />
+                            android:textSize="18sp" />
 
                         <TextView
                             android:id="@+id/fsReactLaugh"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:paddingHorizontal="11dp"
-                            android:paddingVertical="3dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
                             android:text="😂"
-                            android:textSize="20sp" />
+                            android:textSize="18sp" />
 
                         <TextView
                             android:id="@+id/fsReactShock"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:paddingHorizontal="11dp"
-                            android:paddingVertical="3dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
                             android:text="😱"
-                            android:textSize="20sp" />
+                            android:textSize="18sp" />
 
                         <TextView
                             android:id="@+id/fsReactHeart"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:paddingHorizontal="11dp"
-                            android:paddingVertical="3dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
                             android:text="❤️"
-                            android:textSize="20sp" />
+                            android:textSize="18sp" />
 
                         <TextView
                             android:id="@+id/fsReactClap"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:paddingHorizontal="11dp"
-                            android:paddingVertical="3dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="4dp"
                             android:text="👏"
-                            android:textSize="20sp" />
+                            android:textSize="18sp" />
                     </LinearLayout>
 
                     <!-- Seekbar Row -->
