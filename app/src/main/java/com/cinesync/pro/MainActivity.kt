@@ -1070,6 +1070,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnCreatePoll.setOnClickListener { showCreatePollDialog() }
         binding.btnCancelReply.setOnClickListener { clearPendingReply() }
         setupChatSwipeToReply()
+        setupExtraFullscreenReactions()
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -3303,6 +3304,63 @@ class MainActivity : AppCompatActivity() {
             put("t", "MSG_REACT"); put("mid", msgId); put("emoji", emoji); put("uid", myUserId)
         }.toString()
         syncClient?.publishCtrl(j)
+    }
+
+    private fun setupExtraFullscreenReactions() {
+        val extraEmojis = listOf("🙂", "😭", "😌", "📈", "🙀", "💥", "🤯", "🥹", "😘")
+        val d = resources.displayMetrics.density
+        val padV = (6 * d).toInt()
+
+        fun styleBar(
+            bar: ViewGroup,
+            existing: List<TextView>,
+            textSp: Float
+        ) {
+            val parent = existing.lastOrNull()?.parent as? LinearLayout ?: return
+            bar.layoutParams = bar.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
+            parent.layoutParams = parent.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
+            parent.gravity = Gravity.CENTER_VERTICAL
+
+            existing.forEach { tv ->
+                tv.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                tv.gravity = Gravity.CENTER
+                tv.setPadding(0, padV, 0, padV)
+                tv.textSize = textSp
+                tv.includeFontPadding = false
+                tv.maxLines = 1
+            }
+
+            var insertIdx = parent.indexOfChild(existing.last()) + 1
+            for (emoji in extraEmojis) {
+                val tv = TextView(this).apply {
+                    text = emoji
+                    textSize = textSp
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    maxLines = 1
+                    setPadding(0, padV, 0, padV)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener { v ->
+                        v.animate().scaleX(1.35f).scaleY(1.35f).setDuration(90L).withEndAction {
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(90L).start()
+                        }.start()
+                        syncClient?.publishReaction(emoji)
+                    }
+                }
+                parent.addView(tv, insertIdx++)
+            }
+        }
+
+        styleBar(
+            binding.vlcFullscreenEmojiBar,
+            listOf(binding.fsReactFire, binding.fsReactLaugh, binding.fsReactShock, binding.fsReactHeart, binding.fsReactClap),
+            17f
+        )
+        styleBar(
+            binding.ytFullscreenBar,
+            listOf(binding.ytReactFire, binding.ytReactLaugh, binding.ytReactShock, binding.ytReactHeart, binding.ytReactClap),
+            16f
+        )
     }
 
     override fun onDestroy() {
