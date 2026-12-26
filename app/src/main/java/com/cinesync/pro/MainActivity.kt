@@ -405,12 +405,8 @@ class MainActivity : AppCompatActivity() {
             .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
             .connectTimeout(25, TimeUnit.SECONDS)
             .readTimeout(35, TimeUnit.SECONDS)
-            .addInterceptor { chain ->
-                val req = chain.request().newBuilder()
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 15) CineSyncPro/3.0")
-                    .build()
-                chain.proceed(req)
-            }
+            .cookieJar(DriveStreamHelper.cookieJar)
+            .addInterceptor(DriveStreamHelper.interceptor)
             .build()
 
         val httpFactory = OkHttpDataSource.Factory(okHttp)
@@ -435,7 +431,7 @@ class MainActivity : AppCompatActivity() {
             .forceEnableMediaCodecAsynchronousQueueing()
 
         exoPlayer = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory).setLoadErrorHandlingPolicy(androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(6)))
             .setLoadControl(loadControl)
             .build().apply {
                 setSeekParameters(SeekParameters.CLOSEST_SYNC)
@@ -473,7 +469,7 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         val hint = if (activeSourceType == SourceType.DRIVE) {
-                            "Drive stream failed (${error.errorCodeName}). Ensure link is 'Anyone with link' or add a free Drive API key in Settings."
+                            DriveStreamHelper.lastErrorHint ?: "Drive stream failed (${error.errorCodeName}). Ensure link is 'Anyone with link' or add a free Drive API key in Settings."
                         } else {
                             "Playback error: ${error.errorCodeName}"
                         }
