@@ -34,6 +34,13 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Bundle Cloudflare Tunnel Binaries (arm64 + armv7)
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a
+          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64" -o app/src/main/jniLibs/arm64-v8a/libcloudflared.so
+          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm" -o app/src/main/jniLibs/armeabi-v7a/libcloudflared.so
+          chmod 755 app/src/main/jniLibs/arm64-v8a/libcloudflared.so app/src/main/jniLibs/armeabi-v7a/libcloudflared.so
+
       - name: Determine Release Tag
         id: meta
         run: |

@@ -20,7 +20,8 @@ class MqttSyncClient(
     private val onDecryptFailed: () -> Unit,
     private val onStateReceived: (String) -> Unit,
     private val onChatReceived: (String) -> Unit,
-    private val onReactionReceived: (String) -> Unit
+    private val onReactionReceived: (String) -> Unit,
+    private val onCtrlReceived: (String) -> Unit = {}
 ) {
     private val host = "broker.emqx.io"
     private val port = 8883
@@ -31,6 +32,7 @@ class MqttSyncClient(
     private val topicState = "$topicPrefix/state"
     private val topicChat = "$topicPrefix/chat"
     private val topicReact = "$topicPrefix/react"
+    private val topicCtrl = "$topicPrefix/ctrl"
 
     private val running = AtomicBoolean(false)
     private val connected = AtomicBoolean(false)
@@ -62,6 +64,7 @@ class MqttSyncClient(
     fun publishState(json: String) = publishEncrypted(topicState, json, retain = true)
     fun publishChat(json: String) = publishEncrypted(topicChat, json, retain = false)
     fun publishReaction(emoji: String) = publishEncrypted(topicReact, emoji, retain = false)
+    fun publishCtrl(json: String) = publishEncrypted(topicCtrl, json, retain = false)
 
     fun ensureAlive() {
         if (!running.get()) return
@@ -96,7 +99,7 @@ class MqttSyncClient(
                     throw IllegalStateException("Broker rejected connection")
                 }
 
-                sendSubscribe(output, listOf(topicState, topicChat, topicReact))
+                sendSubscribe(output, listOf(topicState, topicChat, topicReact, topicCtrl))
                 connected.set(true)
                 backoffMs = 1500L
                 onConnected()
@@ -157,6 +160,7 @@ class MqttSyncClient(
             topicState -> onStateReceived(decrypted)
             topicChat -> onChatReceived(decrypted)
             topicReact -> onReactionReceived(decrypted)
+            topicCtrl -> onCtrlReceived(decrypted)
         }
     }
 
