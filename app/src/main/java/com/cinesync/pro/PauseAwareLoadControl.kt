@@ -25,7 +25,7 @@ object PauseAwareLoadControl {
             if (method.name == "shouldContinueLoading" && args != null && args.size == 1) {
                 val params = args[0] as? LoadControl.Parameters
                 if (params != null && !params.playWhenReady) {
-                    return@newProxyInstance params.bufferedDurationUs < 3_500_000L
+                    return@newProxyInstance params.bufferedDurationUs < 4_000_000L
                 }
             }
             try {

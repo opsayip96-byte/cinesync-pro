@@ -174,6 +174,7 @@ class MainActivity : AppCompatActivity() {
     private var guestUsingLocalCopy: Boolean = false
     private var hostClockOffsetMs: Long = 0L
     private var hasClockOffset: Boolean = false
+    private var bestClockRttMs: Long = Long.MAX_VALUE
     private var lastGuestHardSeekAtMs: Long = 0L
     private var lastHostJumpAtMs: Long = 0L
     private var barrierHoldActive: Boolean = false
@@ -233,9 +234,9 @@ class MainActivity : AppCompatActivity() {
             }
             val playing = when (activeSourceType) {
                 SourceType.YOUTUBE -> ytIsPlaying
-                else -> exoPlayer?.isPlaying == true
+                else -> exoPlayer?.playWhenReady == true
             }
-            mainHandler.postDelayed(this, if (playing) 2500L else 6000L)
+            mainHandler.postDelayed(this, if (playing) 1500L else 6000L)
         }
     }
 
@@ -455,10 +456,10 @@ class MainActivity : AppCompatActivity() {
 
         val baseLoadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                18_000,   // minBufferMs: smooth 18s floor
-                45_000,   // maxBufferMs: cool-run 45s cap (prevents 5G modem overheating)
-                2_500,    // clean initial start cushion (2.5s)
-                6_000     // deep 6s rebuffer cushion (prevents stutter loops on 4G/5G)
+                20_000,   // minBufferMs: smooth 20s cushion
+                50_000,   // maxBufferMs: cool-run 50s cap
+                650,      // ultra-fast <1s initial start
+                1_800     // fast smooth recovery if network dips
             )
             .setBackBuffer(10_000, true)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -1687,12 +1688,12 @@ class MainActivity : AppCompatActivity() {
             onConnected = {
                 runOnUiThread {
                     updateSyncPill("🔒 AES-256 E2EE • CONNECTED", "#22C55E")
-                    addSystemMessage("AES-256-GCM encryption active for Room $code (Tap header to view password).")
+                    addSystemMessage("🔒 Room $code Encrypted • Tap header to copy Code & Password")
                     val joinNotice = ChatMessage(
                         senderId = myUserId,
                         senderName = myDisplayName,
                         isHost = isHost,
-                        text = "$myDisplayName joined the encrypted cinema room.",
+                        text = "✨ $myDisplayName joined • Nanniyunde!",
                         timestampMs = System.currentTimeMillis(),
                         isSystem = true
                     )
@@ -1724,6 +1725,15 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     chatAdapter.addMessage(msg)
                     binding.rvChat.scrollToPosition(chatAdapter.itemCount - 1)
+                    if (msg.isSystem) {
+                        if (msg.text.contains("Nanniyunde", ignoreCase = true)) {
+                            binding.chatEffectsOverlay.trigger(ChatEffectsOverlay.EffectType.WELCOME)
+                        }
+                    } else {
+                        ChatEffectsOverlay.detectEffect(msg.text)?.let { fx ->
+                            binding.chatEffectsOverlay.trigger(fx)
+                        }
+                    }
                     if (isFullscreen && fullscreenTickerEnabled && !msg.isSystem) {
                         spawnFullscreenMarqueeMessage(msg)
                     }
@@ -1739,11 +1749,15 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(timeSyncTask)
         hasClockOffset = false
         hostClockOffsetMs = 0L
+        bestClockRttMs = Long.MAX_VALUE
         bufferingGuests.clear()
         if (isHost) {
-            mainHandler.postDelayed(hostHeartbeat, 2000L)
+            mainHandler.postDelayed(hostHeartbeat, 1500L)
+            prewarmHostLocalTunnel()
         } else {
-            mainHandler.postDelayed(timeSyncTask, 1200L)
+            mainHandler.postDelayed({ sendTimeSyncPing() }, 350L)
+            mainHandler.postDelayed({ sendTimeSyncPing() }, 1100L)
+            mainHandler.postDelayed(timeSyncTask, 2100L)
         }
     }
 
@@ -1845,6 +1859,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun prewarmHostLocalTunnel() {
+        if (!isHost) return
+        bgExecutor.execute {
+            val server = localMediaServer ?: LocalMediaServer(applicationContext).also { localMediaServer = it }
+            val port = server.ensureListening()
+            val tunnel = cloudflareTunnel ?: CloudflareTunnelManager(applicationContext).also { cloudflareTunnel = it }
+            val res = tunnel.startBlocking(port)
+            res.onSuccess { publicBase ->
+                server.setTunnelBaseUrl(publicBase)
+                runOnUiThread {
+                    if (isHost && activeSourceType == SourceType.LOCAL) {
+                        activePlayableUrlOrId = server.getAllStreamUrlsString()
+                        broadcastCurrentState(bumpEpoch = false)
+                        updateSyncPill("🌍 GLOBAL STREAM LIVE", "#22C55E")
+                    }
+                }
+            }
+        }
+    }
+
     private fun loadLocalVideo(uri: Uri) {
         externalSubOriginalUri = null
         externalSubDelayMs = 0L
@@ -1859,9 +1893,10 @@ class MainActivity : AppCompatActivity() {
             guestUsingLocalCopy = false
             probingLocalMediaRaw = null
             val server = localMediaServer ?: LocalMediaServer(applicationContext).also { localMediaServer = it }
-            val session = server.start(uri)
+            val session = server.setActiveMedia(uri)
             val tunnel = cloudflareTunnel ?: CloudflareTunnelManager(applicationContext).also { cloudflareTunnel = it }
-            tunnel.stop()
+            val prewarmedBase = tunnel.getPublicBaseUrl()
+            if (prewarmedBase != null) server.setTunnelBaseUrl(prewarmedBase)
 
             activeSourceType = SourceType.LOCAL
             activeLocalUri = uri
@@ -1870,38 +1905,37 @@ class MainActivity : AppCompatActivity() {
             binding.tvVlcTitle.text = session.displayName
             applyHostPermissionUI()
 
-            exoPlayer?.apply {
-                setMediaItem(MediaItem.fromUri(uri), 0L)
-                prepare()
-                playWhenReady = true
-            }
+            exoPlayer?.apply { setMediaItem(MediaItem.fromUri(uri), 0L); prepare(); playWhenReady = true }
             showVlcControls()
             broadcastCurrentState(bumpEpoch = true)
-            updateSyncPill("STARTING GLOBAL 4G/5G TUNNEL...", "#F59E0B")
-            addSystemMessage("🎬 Loaded '${session.displayName}'. Starting global Cloudflare HTTPS tunnel so remote 4G/5G guests stream automatically...")
 
-            val expectedRaw = activeRawInput
-            bgExecutor.execute {
-                val res = tunnel.startBlocking(session.port)
-                runOnUiThread {
-                    if (activeRawInput != expectedRaw || !isHost) return@runOnUiThread
-                    res.onSuccess { publicBase ->
-                        server.setTunnelBaseUrl(publicBase)
-                        activePlayableUrlOrId = server.getAllStreamUrlsString()
-                        broadcastCurrentState(bumpEpoch = false)
-                        mainHandler.postDelayed({ broadcastCurrentState(bumpEpoch = false) }, 1500L)
-                        updateSyncPill("🌍 GLOBAL STREAM LIVE", "#22C55E")
-                        addSystemMessage("🌍 Global 4G/5G tunnel active! Everyone in the room will auto-stream & lock to your exact frame.")
-                    }.onFailure { err ->
-                        updateSyncPill("LAN STREAM ONLY (${err.message?.take(24)})", "#F59E0B")
-                        addSystemMessage("⚠️ Global tunnel failed (${err.message}). Same Wi-Fi/Hotspot streaming still active, or remote guests can pick Local File.")
+            if (prewarmedBase != null) {
+                updateSyncPill("🌍 INSTANT GLOBAL STREAM", "#22C55E")
+                addSystemMessage("🎬 Playing '${session.displayName}' • Instant global stream active.")
+            } else {
+                updateSyncPill("CONNECTING GLOBAL TUNNEL...", "#F59E0B")
+                addSystemMessage("🎬 Loaded '${session.displayName}' • Connecting global stream...")
+                val expectedRaw = activeRawInput
+                bgExecutor.execute {
+                    val res = tunnel.startBlocking(session.port)
+                    runOnUiThread {
+                        if (activeRawInput != expectedRaw || !isHost) return@runOnUiThread
+                        res.onSuccess { publicBase ->
+                            server.setTunnelBaseUrl(publicBase)
+                            activePlayableUrlOrId = server.getAllStreamUrlsString()
+                            broadcastCurrentState(bumpEpoch = false)
+                            updateSyncPill("🌍 GLOBAL STREAM LIVE", "#22C55E")
+                            addSystemMessage("🌍 Global stream live — room members synced to your frame.")
+                        }.onFailure { err ->
+                            updateSyncPill("LAN STREAM ONLY", "#F59E0B")
+                            addSystemMessage("⚠️ Global tunnel failed (${err.message}). Same Wi-Fi/Hotspot still active.")
+                        }
                     }
                 }
             }
             return
         }
 
-        // Guest local copy fallback
         val hostRaw = guestLocalWaitingRaw
             ?: if (activeSourceType == SourceType.LOCAL && activeRawInput.startsWith("local://")) activeRawInput else null
         activeSourceType = SourceType.LOCAL
@@ -1909,31 +1943,20 @@ class MainActivity : AppCompatActivity() {
         if (hostRaw != null) {
             activeRawInput = hostRaw
             activePlayableUrlOrId = uri.toString()
-            guestLocalWaitingRaw = null
-            probingLocalMediaRaw = null
-            guestUsingLocalCopy = true
+            guestLocalWaitingRaw = null; probingLocalMediaRaw = null; guestUsingLocalCopy = true
             binding.tvVlcTitle.text = LocalMediaServer.parseLocalTitle(hostRaw)
             applyHostPermissionUI()
             val st = latestPendingLocalState
             val pos = if (st != null) computeTargetPositionMs(st) else 0L
-            exoPlayer?.apply {
-                setMediaItem(MediaItem.fromUri(uri), pos)
-                prepare()
-                playWhenReady = st?.isPlaying ?: true
-            }
+            exoPlayer?.apply { setMediaItem(MediaItem.fromUri(uri), pos); prepare(); playWhenReady = st?.isPlaying ?: true }
             showVlcControls()
             updateSyncPill("LOCAL COPY FRAME-LOCKED", "#22C55E")
         } else {
             guestUsingLocalCopy = false
-            activeRawInput = uri.toString()
-            activePlayableUrlOrId = uri.toString()
+            activeRawInput = uri.toString(); activePlayableUrlOrId = uri.toString()
             binding.tvVlcTitle.text = "Local Movie"
             applyHostPermissionUI()
-            exoPlayer?.apply {
-                setMediaItem(MediaItem.fromUri(uri), 0L)
-                prepare()
-                playWhenReady = true
-            }
+            exoPlayer?.apply { setMediaItem(MediaItem.fromUri(uri), 0L); prepare(); playWhenReady = true }
             showVlcControls()
         }
     }
@@ -1992,8 +2015,7 @@ class MainActivity : AppCompatActivity() {
             bufferingGuests.clear()
         }
         if (activeSourceType != SourceType.LOCAL) {
-            cloudflareTunnel?.stop()
-            localMediaServer?.stop()
+            localMediaServer?.clearActiveMedia()
         }
         val posMs = when (activeSourceType) {
             SourceType.YOUTUBE -> (ytCurrentSecond * 1000f).toLong()
@@ -2002,7 +2024,7 @@ class MainActivity : AppCompatActivity() {
         }
         val playing = when (activeSourceType) {
             SourceType.YOUTUBE -> ytIsPlaying
-            else -> exoPlayer?.isPlaying ?: false
+            else -> (exoPlayer?.playWhenReady == true) && !barrierHoldActive
         }
         val effectivePlayable = if (activeSourceType == SourceType.LOCAL) {
             localMediaServer?.getAllStreamUrlsString()?.also { activePlayableUrlOrId = it } ?: activePlayableUrlOrId
@@ -2076,7 +2098,12 @@ class MainActivity : AppCompatActivity() {
                     val c2 = System.currentTimeMillis()
                     val rtt = (c2 - c1).coerceIn(0L, 4000L)
                     val sample = h - (c1 + rtt / 2L)
-                    hostClockOffsetMs = if (!hasClockOffset) sample else ((hostClockOffsetMs * 3L + sample) / 4L)
+                    if (!hasClockOffset || rtt <= bestClockRttMs + 25L) {
+                        bestClockRttMs = minOf(bestClockRttMs, rtt)
+                        hostClockOffsetMs = if (!hasClockOffset) sample else ((hostClockOffsetMs + sample) / 2L)
+                    } else {
+                        hostClockOffsetMs = (hostClockOffsetMs * 4L + sample) / 5L
+                    }
                     hasClockOffset = true
                 }
                 "G_BUF" -> if (isHost && activeSourceType != SourceType.YOUTUBE && activeSourceType != SourceType.NONE) {
@@ -2264,8 +2291,8 @@ class MainActivity : AppCompatActivity() {
                 val driftMs = targetPosMs - player.currentPosition
                 val absDrift = abs(driftMs)
                 val now = System.currentTimeMillis()
-                // Never skip continuous scenes on minor lag: only hard-seek on explicit Host seek, Sync Now, or >15s desync
-                val canHardSeek = forceSeek || hostJumped || (absDrift > 15_000L && (now - lastGuestHardSeekAtMs > 10_000L))
+                // Never skip continuous scenes: only hard-seek on Host scrub, Sync Now, or extreme >18s desync
+                val canHardSeek = forceSeek || hostJumped || (absDrift > 18_000L && (now - lastGuestHardSeekAtMs > 12_000L))
 
                 when {
                     !state.isPlaying -> {
@@ -2283,17 +2310,18 @@ class MainActivity : AppCompatActivity() {
                         player.seekTo(targetPosMs)
                         updateSyncPill("🔒 FRAME-LOCKED TO HOST", "#22D3EE")
                     }
-                    absDrift in 150L..15_000L -> {
+                    absDrift in 80L..18_000L -> {
                         val delta = when {
-                            absDrift > 2500L -> 0.08f
-                            absDrift > 600L -> 0.05f
-                            else -> 0.02f
+                            absDrift > 3500L -> 0.09f
+                            absDrift > 1200L -> 0.06f
+                            absDrift > 350L -> 0.035f
+                            else -> 0.015f
                         }
                         val speed = if (driftMs > 0) 1.0f + delta else 1.0f - delta
                         if (player.playbackParameters.speed != speed) {
                             player.playbackParameters = PlaybackParameters(speed)
                         }
-                        val label = if (absDrift > 2500L) "⚡ SMOOTH CATCH-UP" else "✨ BUTTER SYNC (${absDrift}ms)"
+                        val label = if (absDrift > 2000L) "⚡ SMOOTH CATCH-UP" else "🔒 EXACT SYNC (${absDrift}ms)"
                         updateSyncPill(label, "#22C55E")
                     }
                     else -> {

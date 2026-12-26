@@ -3,13 +3,37 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingVertical="4dp">
+    android:paddingVertical="3dp">
 
+    <!-- Compact Centered System / Join Notice Pill -->
     <LinearLayout
-        android:id="@+id/chatBubble"
+        android:id="@+id/llSystemNotice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginVertical="2dp"
+        android:background="@drawable/bg_chat_notice_pill"
+        android:gravity="center"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvSystemNotice"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:textColor="#BAE6FD"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Sleek User Message Card -->
+    <LinearLayout
+        android:id="@+id/llUserBubble"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_chat_bubble"
+        android:background="@drawable/bg_chat_bubble_clean"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
         android:paddingVertical="8dp">
@@ -24,8 +48,7 @@
                 android:id="@+id/tvSenderName"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="User"
-                android:textColor="@color/vlc_orange"
+                android:textColor="#38BDF8"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -34,16 +57,16 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:background="@drawable/bg_host_badge"
+                android:background="@drawable/bg_chat_notice_pill"
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="1dp"
                 android:text="HOST"
-                android:textColor="@color/text_primary"
+                android:textColor="#FBBF24"
                 android:textSize="9sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
-            <Space
+            <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1" />
@@ -52,129 +75,87 @@
                 android:id="@+id/tvTimestamp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="12:00"
-                android:textColor="@color/text_muted"
+                android:textColor="#64748B"
                 android:textSize="10sp" />
         </LinearLayout>
 
-        <!-- Text Content -->
         <TextView
             android:id="@+id/tvMessageBody"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
-            android:text="Hello!"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
+            android:lineSpacingExtra="2dp"
+            android:textColor="#F8FAFC"
+            android:textSize="13.5sp" />
 
-        <!-- Voice Message Player Card -->
         <LinearLayout
             android:id="@+id/voiceBubbleContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_media_card"
+            android:background="@drawable/bg_chat_notice_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="10dp"
-            android:paddingVertical="8dp"
+            android:paddingVertical="6dp"
             android:visibility="gone">
 
             <TextView
                 android:id="@+id/btnPlayVoice"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:background="@drawable/bg_vlc_play_btn"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:gravity="center"
                 android:text="▶"
-                android:textColor="@color/text_primary"
+                android:textColor="#38BDF8"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvVoiceDuration"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvVoiceTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🎤 Voice Message"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvVoiceDuration"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0:08 • Tap to play"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
-            </LinearLayout>
+                android:textColor="#E2E8F0"
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Image Attachment Preview -->
         <ImageView
             android:id="@+id/ivChatImage"
             android:layout_width="match_parent"
-            android:layout_height="190dp"
+            android:layout_height="180dp"
             android:layout_marginTop="6dp"
             android:adjustViewBounds="true"
-            android:background="@drawable/bg_media_card"
-            android:contentDescription="Shared photo"
             android:scaleType="centerCrop"
             android:visibility="gone" />
 
-        <!-- Video Attachment Card -->
         <LinearLayout
             android:id="@+id/videoBubbleContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:background="@drawable/bg_media_card"
+            android:background="@drawable/bg_chat_notice_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="12dp"
-            android:paddingVertical="11dp"
+            android:paddingVertical="8dp"
             android:visibility="gone">
 
             <TextView
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:background="@drawable/bg_vlc_play_btn"
-                android:gravity="center"
-                android:text="▶"
-                android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="🎬"
+                android:textSize="16sp" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvVideoMeta"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🎬 Shared Video Clip"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvVideoMeta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Tap to watch in popup player"
-                    android:textColor="@color/accent_cyan"
-                    android:textSize="11sp" />
-            </LinearLayout>
+                android:textColor="#E2E8F0"
+                android:textSize="12sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

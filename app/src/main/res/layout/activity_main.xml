@@ -1020,15 +1020,28 @@ or pick a local video file to watch."
                     android:textSize="18sp" />
             </LinearLayout>
 
-            <!-- Live Room Chat -->
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvChat"
+            <!-- Live Room Chat + 60fps Celebration Overlay -->
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingHorizontal="12dp"
-                android:paddingBottom="6dp" />
+                android:layout_weight="1">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvChat"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="12dp"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="6dp" />
+
+                <com.cinesync.pro.ChatEffectsOverlay
+                    android:id="@+id/chatEffectsOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clickable="false"
+                    android:focusable="false" />
+            </FrameLayout>
 
             <!-- Active Voice Recording Bar (Shown while recording voice message) -->
             <LinearLayout

@@ -24,27 +24,55 @@ class CloudflareTunnelManager(private val context: Context) {
 
     @Volatile private var process: Process? = null
     @Volatile private var activePublicBaseUrl: String? = null
-    private val starting = AtomicBoolean(false)
+    @Volatile private var activeLocalPort: Int = -1
+    private val lock = Any()
+    @Volatile private var inflightLatch: CountDownLatch? = null
+    @Volatile private var inflightResult: Result<String>? = null
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
 
     fun getPublicBaseUrl(): String? = if (process?.isAlive == true) activePublicBaseUrl else null
 
     fun startBlocking(localPort: Int, onLog: (String) -> Unit = {}): Result<String> {
-        stop()
-        if (!starting.compareAndSet(false, true)) {
-            return Result.failure(IllegalStateException("Tunnel already starting"))
+        var waitLatch: CountDownLatch? = null
+        synchronized(lock) {
+            if (process?.isAlive == true && activeLocalPort == localPort && activePublicBaseUrl != null) {
+                return Result.success(activePublicBaseUrl!!)
+            }
+            if (inflightLatch != null && activeLocalPort == localPort) {
+                waitLatch = inflightLatch
+            } else {
+                stopLocked()
+                activeLocalPort = localPort
+                inflightResult = null
+                inflightLatch = CountDownLatch(1)
+            }
         }
+
+        waitLatch?.let { latch ->
+            latch.await(24, TimeUnit.SECONDS)
+            return inflightResult ?: getPublicBaseUrl()?.let { Result.success(it) }
+                ?: Result.failure(IllegalStateException("Tunnel startup timed out"))
+        }
+
+        val myLatch = inflightLatch
+        val res = launchInternal(localPort, onLog)
+        synchronized(lock) {
+            inflightResult = res
+            myLatch?.countDown()
+            if (inflightLatch === myLatch) inflightLatch = null
+        }
+        return res
+    }
+
+    private fun launchInternal(localPort: Int, onLog: (String) -> Unit): Result<String> {
         try {
             val bin = File(context.applicationInfo.nativeLibraryDir, "libcloudflared.so")
-            if (!bin.exists()) {
-                return Result.failure(IllegalStateException("libcloudflared.so missing from APK"))
-            }
+            if (!bin.exists()) return Result.failure(IllegalStateException("libcloudflared.so missing from APK"))
 
-            // 1. Provision Quick Tunnel using Android native DNS via OkHttp
             val req = Request.Builder()
                 .url("https://api.trycloudflare.com/tunnel")
                 .header("User-Agent", "cloudflared/2026.10.0")
@@ -57,34 +85,25 @@ class CloudflareTunnelManager(private val context: Context) {
                 if (!resp.isSuccessful) error("Cloudflare API HTTP ${resp.code}")
                 JSONObject(body)
             }
-            val resultObj = respJson.optJSONObject("result")
-                ?: error("Invalid tunnel API response")
-            val tunnelId = resultObj.getString("id")
-            val hostname = resultObj.getString("hostname")
-            val accountTag = resultObj.getString("account_tag")
-            val secret = resultObj.getString("secret")
+            val r = respJson.optJSONObject("result") ?: error("Invalid tunnel API response")
+            val tunnelId = r.getString("id")
+            val hostname = r.getString("hostname")
 
-            // 2. Write credentials, catch-all ingress config, and Android CA bundle
             val workDir = File(context.cacheDir, "cftunnel").apply { mkdirs() }
             val caBundle = ensureCaBundle(workDir)
             val credsFile = File(workDir, "$tunnelId.json")
-            val credsJson = JSONObject().apply {
-                put("AccountTag", accountTag)
-                put("TunnelID", tunnelId)
-                put("TunnelSecret", secret)
-            }.toString()
-            credsFile.writeText(credsJson)
-
+            credsFile.writeText(
+                JSONObject().apply {
+                    put("AccountTag", r.getString("account_tag"))
+                    put("TunnelID", tunnelId)
+                    put("TunnelSecret", r.getString("secret"))
+                }.toString()
+            )
             val configFile = File(workDir, "config.yml")
             configFile.writeText(
-                "tunnel: $tunnelId\n" +
-                "credentials-file: ${credsFile.absolutePath}\n" +
-                "ingress:\n" +
-                "  - service: http://127.0.0.1:$localPort\n"
+                "tunnel: $tunnelId\ncredentials-file: ${credsFile.absolutePath}\ningress:\n  - service: http://127.0.0.1:$localPort\n"
             )
 
-            // 3. Resolve Cloudflare edge IPs natively on Android + launch with SSL_CERT_FILE & loopback metrics
-            val edgeIps = resolveEdgeIpv4()
             val cmd = mutableListOf(
                 bin.absolutePath, "tunnel",
                 "--config", configFile.absolutePath,
@@ -94,16 +113,10 @@ class CloudflareTunnelManager(private val context: Context) {
                 "--ha-connections", "1",
                 "--no-autoupdate"
             )
-            for (ip in edgeIps.take(4)) {
-                cmd.add("--edge")
-                cmd.add(ip)
-            }
-            cmd.add("run")
-            cmd.add(tunnelId)
+            for (ip in resolveEdgeIpv4().take(4)) { cmd.add("--edge"); cmd.add(ip) }
+            cmd.add("run"); cmd.add(tunnelId)
 
-            val pb = ProcessBuilder(cmd)
-                .directory(workDir)
-                .redirectErrorStream(true)
+            val pb = ProcessBuilder(cmd).directory(workDir).redirectErrorStream(true)
             pb.environment().apply {
                 put("SSL_CERT_FILE", caBundle.absolutePath)
                 put("HOME", workDir.absolutePath)
@@ -124,33 +137,27 @@ class CloudflareTunnelManager(private val context: Context) {
                         while (br.readLine().also { line = it } != null) {
                             val l = line ?: continue
                             onLog(l)
-                            if (l.contains("Registered tunnel connection", ignoreCase = true) ||
-                                (l.contains("registered", ignoreCase = true) && l.contains("connIndex", ignoreCase = true))
+                            if (l.contains("Registered tunnel connection", true) ||
+                                (l.contains("registered", true) && l.contains("connIndex", true))
                             ) {
-                                registered.set(true)
-                                readyLatch.countDown()
-                            } else if (l.contains("ERR", ignoreCase = true) ||
-                                l.contains("failed", ignoreCase = true) ||
-                                l.contains("error", ignoreCase = true)
-                            ) {
-                                lastErr.set(l.take(180))
+                                registered.set(true); readyLatch.countDown()
+                            } else if (l.contains("ERR", true) || l.contains("failed", true)) {
+                                lastErr.set(l.take(160))
                             }
                         }
                     }
-                } catch (e: Exception) {
-                    lastErr.set(e.message ?: "Log reader error")
+                } catch (_: Exception) {
                 } finally {
                     readyLatch.countDown()
                 }
-            }, "CineSync-CFLog").apply {
-                isDaemon = true
-                start()
-            }
+            }, "CineSync-CFLog").apply { isDaemon = true; start() }
 
-            readyLatch.await(22, TimeUnit.SECONDS)
+            readyLatch.await(20, TimeUnit.SECONDS)
             if (registered.get() && proc.isAlive) {
                 val baseUrl = "https://$hostname"
                 activePublicBaseUrl = baseUrl
+                // Warm local DNS resolver silently in background
+                try { InetAddress.getAllByName(hostname) } catch (_: Exception) {}
                 return Result.success(baseUrl)
             }
             stop()
@@ -158,8 +165,6 @@ class CloudflareTunnelManager(private val context: Context) {
         } catch (e: Exception) {
             stop()
             return Result.failure(e)
-        } finally {
-            starting.set(false)
         }
     }
 
@@ -188,8 +193,7 @@ class CloudflareTunnelManager(private val context: Context) {
                 InetAddress.getAllByName(host)
                     .filterIsInstance<Inet4Address>()
                     .forEach { it.hostAddress?.let { ip -> out.add("$ip:7844") } }
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
         if (out.isEmpty()) {
             out.addAll(listOf("198.41.192.77:7844", "198.41.192.107:7844", "198.41.200.43:7844", "198.41.200.63:7844"))
@@ -197,16 +201,16 @@ class CloudflareTunnelManager(private val context: Context) {
         return out.toList()
     }
 
-    @Synchronized
-    fun stop() {
+    fun stop() = synchronized(lock) { stopLocked() }
+
+    private fun stopLocked() {
         activePublicBaseUrl = null
+        activeLocalPort = -1
         val p = process
         process = null
         if (p != null) {
             try { p.destroy() } catch (_: Exception) {}
-            try {
-                if (!p.waitFor(500, TimeUnit.MILLISECONDS)) p.destroyForcibly()
-            } catch (_: Exception) {}
+            try { if (!p.waitFor(400, TimeUnit.MILLISECONDS)) p.destroyForcibly() } catch (_: Exception) {}
         }
     }
 }

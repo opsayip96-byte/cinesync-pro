@@ -18,7 +18,10 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 class LocalMediaServer(private val context: Context) {
 
@@ -43,19 +46,12 @@ class LocalMediaServer(private val context: Context) {
     }
 
     @Synchronized
-    fun start(uri: Uri): StreamSession {
-        stop()
-        val displayName = queryDisplayName(uri)
-        activeUri = uri
-        activeToken = UUID.randomUUID().toString().replace("-", "").take(16)
-        activeMime = resolveMimeType(uri, displayName)
-        activeFileSize = queryFileSize(uri)
-
+    fun ensureListening(): Int {
+        serverSocket?.takeIf { running && !it.isClosed }?.let { return it.localPort }
         val ss = ServerSocket(0).apply { reuseAddress = true }
         serverSocket = ss
         running = true
         workerPool = Executors.newCachedThreadPool()
-
         Thread({
             while (running) {
                 try {
@@ -69,8 +65,27 @@ class LocalMediaServer(private val context: Context) {
             isDaemon = true
             start()
         }
+        return ss.localPort
+    }
 
-        return StreamSession(activeToken, ss.localPort, displayName, buildLanUrls(ss.localPort, activeToken))
+    @Synchronized
+    fun setActiveMedia(uri: Uri): StreamSession {
+        val port = ensureListening()
+        val displayName = queryDisplayName(uri)
+        activeUri = uri
+        activeToken = UUID.randomUUID().toString().replace("-", "").take(16)
+        activeMime = resolveMimeType(uri, displayName)
+        activeFileSize = queryFileSize(uri)
+        return StreamSession(activeToken, port, displayName, buildLanUrls(port, activeToken))
+    }
+
+    @Synchronized
+    fun start(uri: Uri): StreamSession = setActiveMedia(uri)
+
+    @Synchronized
+    fun clearActiveMedia() {
+        activeUri = null
+        activeToken = ""
     }
 
     fun getAllStreamUrlsString(): String {
@@ -289,22 +304,71 @@ class LocalMediaServer(private val context: Context) {
             }
         }
 
-        /** LAN-first probe (instant on same Wi-Fi/Hotspot), then Cloudflare HTTPS Global Tunnel with DNS propagation retries */
+        /** Parallel LAN + Cloudflare Tunnel race: picks LAN instantly on same Wi-Fi, or pre-warmed HTTPS tunnel in ~250ms globally */
         fun findBestStreamUrl(urlsPipeSeparated: String): String? {
             val urls = urlsPipeSeparated.split("|").map { it.trim() }.filter { it.startsWith("http") }
+            if (urls.isEmpty()) return null
             val lanUrls = urls.filter { it.startsWith("http://") }
             val tunnelUrls = urls.filter { it.startsWith("https://") }
 
+            val lanWinner = AtomicReference<String?>(null)
+            val tunnelWinner = AtomicReference<String?>(null)
+            val lanDone = CountDownLatch(lanUrls.size)
+            val anyWinner = CountDownLatch(1)
+            val totalTasks = lanUrls.size + tunnelUrls.size
+            val allDone = CountDownLatch(totalTasks)
+            val pool = Executors.newFixedThreadPool(totalTasks.coerceAtMost(4))
+
             for (u in lanUrls) {
-                if (probeOnce(u, 1100)) return u
-            }
-            for (u in tunnelUrls) {
-                repeat(5) { attempt ->
-                    if (probeOnce(u, 3000)) return u
-                    if (attempt < 4) try { Thread.sleep(1400L) } catch (_: Exception) {}
+                pool.execute {
+                    try {
+                        if (probeOnce(u, 750)) {
+                            lanWinner.compareAndSet(null, u)
+                            anyWinner.countDown()
+                        }
+                    } finally {
+                        lanDone.countDown()
+                        allDone.countDown()
+                    }
                 }
             }
-            return null
+            for (u in tunnelUrls) {
+                pool.execute {
+                    try {
+                        repeat(3) { attempt ->
+                            if (lanWinner.get() != null) return@execute
+                            if (probeOnce(u, 2200)) {
+                                tunnelWinner.compareAndSet(null, u)
+                                anyWinner.countDown()
+                                return@execute
+                            }
+                            if (attempt < 2 && lanWinner.get() == null) {
+                                try { Thread.sleep(900L) } catch (_: Exception) { return@execute }
+                            }
+                        }
+                    } finally {
+                        allDone.countDown()
+                    }
+                }
+            }
+
+            try {
+                val deadline = System.currentTimeMillis() + 6500L
+                while (System.currentTimeMillis() < deadline) {
+                    if (lanWinner.get() != null) return lanWinner.get()
+                    if (tunnelWinner.get() != null) {
+                        if (lanUrls.isNotEmpty()) lanDone.await(220, TimeUnit.MILLISECONDS)
+                        return lanWinner.get() ?: tunnelWinner.get()
+                    }
+                    if (allDone.count == 0L) break
+                    anyWinner.await(120, TimeUnit.MILLISECONDS)
+                }
+                return lanWinner.get() ?: tunnelWinner.get()
+            } catch (_: Exception) {
+                return lanWinner.get() ?: tunnelWinner.get()
+            } finally {
+                pool.shutdownNow()
+            }
         }
     }
 }
