@@ -273,13 +273,15 @@ class LocalMediaServer(private val context: Context) {
             var conn: HttpURLConnection? = null
             return try {
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "HEAD"
+                    requestMethod = "GET"
+                    setRequestProperty("Range", "bytes=0-0")
                     connectTimeout = timeoutMs
                     readTimeout = timeoutMs
                     instanceFollowRedirects = true
                     useCaches = false
                 }
-                conn.responseCode in 200..299
+                val code = conn.responseCode
+                code == 206 || code == 200
             } catch (_: Exception) {
                 false
             } finally {

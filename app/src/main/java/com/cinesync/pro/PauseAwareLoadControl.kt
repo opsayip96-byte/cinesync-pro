@@ -8,9 +8,8 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 
 /**
- * Wraps DefaultLoadControl via dynamic proxy so ALL Media3 1.9.0 Java default
- * methods forward cleanly, while stopping background video downloads on pause
- * (keeping only a 2-second instant-resume cushion).
+ * Stops background video downloads when paused (keeping a 3.5s cushion above
+ * bufferForPlaybackMs so initial load never stalls while idle data drops to 0 KB/s).
  */
 @OptIn(UnstableApi::class)
 object PauseAwareLoadControl {
@@ -26,7 +25,7 @@ object PauseAwareLoadControl {
             if (method.name == "shouldContinueLoading" && args != null && args.size == 1) {
                 val params = args[0] as? LoadControl.Parameters
                 if (params != null && !params.playWhenReady) {
-                    return@newProxyInstance params.bufferedDurationUs < 2_000_000L
+                    return@newProxyInstance params.bufferedDurationUs < 3_500_000L
                 }
             }
             try {

@@ -188,6 +188,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+    private val guestLocalRetryTask = Runnable {
+        if (!isHost && guestLocalWaitingRaw != null && probingLocalMediaRaw == null) {
+            latestPendingLocalState?.let { applyRemoteState(it, forceSeek = true) }
+        }
+    }
     private lateinit var chatAdapter: ChatAdapter
     private val tickerPalette = listOf(
         "#FF9E2C", "#38BDF8", "#F472B6", "#34D399", "#A78BFA", "#FBBF24"
@@ -442,9 +447,9 @@ class MainActivity : AppCompatActivity() {
             .addInterceptor(DriveStreamHelper.interceptor)
             .build()
 
+        bgExecutor.execute { try { File(cacheDir, "cinesync_media_cache").deleteRecursively() } catch (_: Exception) {} }
         val httpFactory = OkHttpDataSource.Factory(okHttp)
-        val cachedHttpFactory = MediaCacheHolder.wrapHttpFactory(this, httpFactory)
-        val dataSourceFactory = DefaultDataSource.Factory(this, cachedHttpFactory)
+        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
 
@@ -1753,6 +1758,7 @@ class MainActivity : AppCompatActivity() {
         stopVoicePlayer()
         mainHandler.removeCallbacks(hostHeartbeat)
         mainHandler.removeCallbacks(timeSyncTask)
+        mainHandler.removeCallbacks(guestLocalRetryTask)
         mainHandler.removeCallbacks(barrierReleaseTask)
         barrierHoldActive = false
         bufferingGuests.clear()
@@ -2179,6 +2185,7 @@ class MainActivity : AppCompatActivity() {
                                     playWhenReady = latest.isPlaying
                                 }
                                 showVlcControls()
+                                mainHandler.removeCallbacks(guestLocalRetryTask)
                                 val mode = if (bestUrl.startsWith("https://")) "GLOBAL TUNNEL" else "DIRECT LAN"
                                 updateSyncPill("STREAMING ($mode)", "#22C55E")
                                 addSystemMessage("🎬 Connected to ${latest.hostName}'s movie ($mode): $movieTitle")
@@ -2195,6 +2202,8 @@ class MainActivity : AppCompatActivity() {
                                 binding.tvStageStatusHint.text = "Movie: $movieTitle\n\nWaiting for Host's Global 4G/5G Tunnel to finish booting (auto-connects in ~5s)."
                                 applyHostPermissionUI()
                                 updateSyncPill("WAITING FOR HOST TUNNEL...", "#F59E0B")
+                                mainHandler.removeCallbacks(guestLocalRetryTask)
+                                mainHandler.postDelayed(guestLocalRetryTask, 4000L)
                             }
                         }
                     }
@@ -2211,12 +2220,21 @@ class MainActivity : AppCompatActivity() {
                 latestPendingLocalState = null
                 lastAppliedSeekEpoch = state.seekEpoch
                 val apiKey = prefs.getString("drive_api_key", "") ?: ""
-                val resolved = MediaResolver.resolve(state.mediaRaw, apiKey) ?: ResolvedMedia(
-                    sourceType = state.sourceType,
-                    rawInput = state.mediaRaw,
-                    playableUrlOrId = state.playableUrlOrId,
-                    displayTitle = "Host Movie"
-                )
+                val resolved = if (state.sourceType == SourceType.DRIVE && apiKey.isBlank() && state.playableUrlOrId.startsWith("https://")) {
+                    ResolvedMedia(
+                        sourceType = SourceType.DRIVE,
+                        rawInput = state.mediaRaw,
+                        playableUrlOrId = state.playableUrlOrId,
+                        displayTitle = "Google Drive Movie"
+                    )
+                } else {
+                    MediaResolver.resolve(state.mediaRaw, apiKey) ?: ResolvedMedia(
+                        sourceType = state.sourceType,
+                        rawInput = state.mediaRaw,
+                        playableUrlOrId = state.playableUrlOrId,
+                        displayTitle = "Host Movie"
+                    )
+                }
                 loadMedia(resolved, startPosMs = targetPosMs, autoPlay = state.isPlaying, shouldBroadcast = false)
                 updateSyncPill("WATCHING WITH ${state.hostName.uppercase()}", "#22C55E")
                 return
