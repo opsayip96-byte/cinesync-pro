@@ -11,16 +11,20 @@
         android:id="@+id/lobbyContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_hero_glow"
-        android:fillViewport="true">
+        android:background="@drawable/bg_lobby_canvas"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="24dp">
+            android:paddingHorizontal="20dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="28dp">
 
+            <!-- Top Status Pill & Settings -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -28,203 +32,340 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_lobby_chip"
+                    android:letterSpacing="0.06"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="6dp"
+                    android:text="●  CINESYNC PRO  •  CINEMA"
+                    android:textColor="#38BDF8"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/btnLobbySettings"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_composer_btn_circle"
+                    android:gravity="center"
+                    android:minWidth="0dp"
+                    android:padding="0dp"
+                    android:text="⚙"
+                    android:textColor="#E2E8F0"
+                    android:textSize="17sp" />
+            </LinearLayout>
+
+            <!-- Flagship Hero Centerpiece -->
+            <LinearLayout
+                android:id="@+id/lobbyHeroBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="@drawable/bg_logo_halo"
+                    android:elevation="8dp"
+                    android:gravity="center"
+                    android:text="🎬"
+                    android:textSize="28sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:letterSpacing="0.02"
+                    android:text="CineSync Pro"
+                    android:textColor="#FFFFFF"
+                    android:textSize="27sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Frame-Locked Private Theatre • Watch Together"
+                    android:textColor="#94A3B8"
+                    android:textSize="12.5sp" />
+
+                <!-- Spec Badges Row -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_lobby_chip"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
+                        android:text="🔒 AES-256"
+                        android:textColor="#BAE6FD"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_lobby_chip"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
+                        android:text="⚡ Frame-Lock"
+                        android:textColor="#A7F3D0"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_lobby_chip"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="4dp"
+                        android:text="🌍 4G/5G Direct"
+                        android:textColor="#DDD6FE"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Live Profile Identity Strip -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:background="@drawable/bg_lobby_card_glass"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:id="@+id/tvLobbyAvatar"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_logo_halo"
+                    android:gravity="center"
+                    android:text="C"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:letterSpacing="0.08"
-                    android:text="CINESYNC PRO • AES-256 E2EE"
-                    android:textColor="@color/vlc_orange"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:letterSpacing="0.08"
+                        android:text="VIEWER NAME"
+                        android:textColor="#64748B"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+
+                    <EditText
+                        android:id="@+id/etDisplayName"
+                        android:layout_width="match_parent"
+                        android:layout_height="36dp"
+                        android:background="@android:color/transparent"
+                        android:hint="Enter your display name..."
+                        android:inputType="textPersonName"
+                        android:maxLines="1"
+                        android:padding="0dp"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#64748B"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Segmented Mode Switcher: Host vs Join -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/bg_lobby_tab_track"
+                android:orientation="horizontal"
+                android:padding="4dp">
+
+                <TextView
+                    android:id="@+id/tabLobbyHost"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_lobby_tab_active"
+                    android:gravity="center"
+                    android:text="🎬  Host Cinema"
+                    android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/btnLobbySettings"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_chip_dark"
-                    android:paddingHorizontal="14dp"
-                    android:paddingVertical="8dp"
-                    android:text="Settings"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
+                    android:id="@+id/tabLobbyJoin"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="🎟️  Join Room"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <Space
-                android:layout_width="1dp"
-                android:layout_height="30dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Watch Together.
-Butter-Smooth Cinema."
-                android:textColor="@color/text_primary"
-                android:textSize="29sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:lineSpacingExtra="4dp"
-                android:text="End-to-end AES-256-GCM encrypted rooms, host-locked playback, 120s deep buffer sync, VLC gestures, multi-audio &amp; subtitles, and private voice/photo/video chat."
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-
-            <Space
-                android:layout_width="1dp"
-                android:layout_height="22dp" />
-
-            <!-- Profile & Create Room Card -->
+            <!-- Card 1: Host Private Screening -->
             <LinearLayout
+                android:id="@+id/cardHostRoom"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_glass_card"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_lobby_card_glass"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="YOUR DISPLAY NAME"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp"
+                    android:letterSpacing="0.06"
+                    android:text="PRIVATE SCREENING ROOM"
+                    android:textColor="#38BDF8"
+                    android:textSize="10.5sp"
                     android:textStyle="bold" />
-
-                <EditText
-                    android:id="@+id/etDisplayName"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_pill_input"
-                    android:hint="Enter your name"
-                    android:inputType="textPersonName"
-                    android:maxLines="1"
-                    android:paddingHorizontal="16dp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_muted"
-                    android:textSize="15sp" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:text="ROOM PASSWORD (AES-256 KEY)"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:layout_marginTop="4dp"
+                    android:text="Stream local movies, Google Drive, or YouTube in zero-skip sync."
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
 
                 <EditText
                     android:id="@+id/etCreatePassword"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_pill_input"
-                    android:hint="Optional secret password (blank = auto)"
-                    android:inputType="textVisiblePassword"
-                    android:maxLength="32"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_lobby_input_pro"
+                    android:hint="🔒 Set Room Password (Optional)"
+                    android:inputType="textPassword"
                     android:maxLines="1"
-                    android:paddingHorizontal="16dp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_muted"
+                    android:paddingHorizontal="14dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#64748B"
                     android:textSize="14sp" />
 
                 <Button
                     android:id="@+id/btnCreateRoom"
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_gradient_btn"
-                    android:text="🔒 Create Encrypted Room (Host)"
-                    android:textAllCaps="false"
-                    android:textColor="@color/text_primary"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_lobby_cta_host"
+                    android:gravity="center"
+                    android:text="🎬   Launch Cinema Room"
+                    android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold"
+                    android:textAllCaps="false"
                     app:backgroundTint="@null" />
             </LinearLayout>
 
-            <Space
-                android:layout_width="1dp"
-                android:layout_height="16dp" />
-
-            <!-- Join Room Card -->
+            <!-- Card 2: Join Screening Pass -->
             <LinearLayout
+                android:id="@+id/cardJoinRoom"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_glass_card"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_lobby_card_join"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp"
+                android:visibility="gone">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="JOIN A FRIEND'S ROOM"
-                    android:textColor="@color/text_muted"
-                    android:textSize="11sp"
+                    android:letterSpacing="0.06"
+                    android:text="ENTER SCREENING PASS"
+                    android:textColor="#34D399"
+                    android:textSize="10.5sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Enter the 6-character code &amp; password shared by your Host."
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
 
                 <EditText
                     android:id="@+id/etRoomCode"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:layout_marginTop="8dp"
-                    android:background="@drawable/bg_pill_input"
-                    android:hint="6-letter room code (e.g. X7K9P2)"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_lobby_input_pro"
+                    android:gravity="center"
+                    android:hint="ROOM CODE (E.G. HYT6E9)"
                     android:inputType="textCapCharacters"
-                    android:maxLength="12"
+                    android:letterSpacing="0.16"
                     android:maxLines="1"
-                    android:paddingHorizontal="16dp"
-                    android:textColor="@color/text_primary"
-                    android:textColorHint="@color/text_muted"
-                    android:textSize="15sp" />
+                    android:paddingHorizontal="14dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#64748B"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-                <LinearLayout
+                <EditText
+                    android:id="@+id/etJoinPassword"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                    android:background="@drawable/bg_lobby_input_pro"
+                    android:hint="🔒 Room Password"
+                    android:inputType="textPassword"
+                    android:maxLines="1"
+                    android:paddingHorizontal="14dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#64748B"
+                    android:textSize="14sp" />
 
-                    <EditText
-                        android:id="@+id/etJoinPassword"
-                        android:layout_width="0dp"
-                        android:layout_height="48dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_pill_input"
-                        android:hint="Room password (AES-256 key)"
-                        android:inputType="textVisiblePassword"
-                        android:maxLength="32"
-                        android:maxLines="1"
-                        android:paddingHorizontal="16dp"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_muted"
-                        android:textSize="14sp" />
-
-                    <Button
-                        android:id="@+id/btnJoinRoom"
-                        android:layout_width="wrap_content"
-                        android:layout_height="48dp"
-                        android:layout_marginStart="10dp"
-                        android:background="@drawable/bg_chip_dark"
-                        android:paddingHorizontal="18dp"
-                        android:text="Join 🔒"
-                        android:textAllCaps="false"
-                        android:textColor="@color/text_primary"
-                        android:textStyle="bold"
-                        app:backgroundTint="@null" />
-                </LinearLayout>
+                <Button
+                    android:id="@+id/btnJoinRoom"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_lobby_cta_join"
+                    android:gravity="center"
+                    android:text="🎟️   Join Watch Party"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textAllCaps="false"
+                    app:backgroundTint="@null" />
             </LinearLayout>
-
-            <Space
-                android:layout_width="1dp"
-                android:layout_height="18dp" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
                 android:gravity="center"
-                android:text="Media3 ExoPlayer + FFmpeg Dolby/DTS + Smooth Buffer Sync + Rich Media Chat"
-                android:textColor="@color/text_muted"
+                android:text="End-to-End Encrypted • Zero Compression • Zero Ads"
+                android:textColor="#475569"
                 android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>

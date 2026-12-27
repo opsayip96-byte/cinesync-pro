@@ -1085,6 +1085,7 @@ class MainActivity : AppCompatActivity() {
         setupExtraFullscreenReactions()
         applyPremiumChatTheme()
         setupTypingIndicator()
+        setupPremiumLobby()
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -3358,16 +3359,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupExtraFullscreenReactions() {
         val d = resources.displayMetrics.density
-        val padV = (6 * d).toInt()
+        fun dp(v: Int) = (v * d).toInt()
 
-        fun makeEmojiView(emoji: String, textSp: Float): TextView = TextView(this).apply {
+        fun makeEmojiView(emoji: String, textSp: Float, padH: Int, padV: Int): TextView = TextView(this).apply {
             text = emoji
             textSize = textSp
             gravity = Gravity.CENTER
             includeFontPadding = false
             maxLines = 1
-            setPadding(0, padV, 0, padV)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(padH, padV, padH, padV)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setOnClickListener { v ->
                 v.animate().scaleX(1.35f).scaleY(1.35f).setDuration(90L).withEndAction {
                     v.animate().scaleX(1f).scaleY(1f).setDuration(90L).start()
@@ -3376,39 +3380,56 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        fun styleBar(bar: ViewGroup, existing: List<TextView>, textSp: Float) {
+        fun styleCompactBar(bar: ViewGroup, existing: List<TextView>, textSp: Float, padH: Int, padV: Int, centerPill: Boolean) {
             val parent = existing.lastOrNull()?.parent as? LinearLayout ?: return
-            bar.layoutParams = bar.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
-            parent.layoutParams = parent.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
+            if (centerPill) {
+                bar.setBackgroundResource(R.drawable.bg_fs_emoji_pill)
+                bar.setPadding(dp(10), dp(3), dp(10), dp(3))
+                bar.layoutParams = (bar.layoutParams ?: LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )).apply {
+                    width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    when (this) {
+                        is LinearLayout.LayoutParams -> gravity = Gravity.CENTER_HORIZONTAL
+                        is FrameLayout.LayoutParams -> gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+                    }
+                }
+                if (parent !== bar) {
+                    parent.layoutParams = parent.layoutParams?.apply { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+                }
+            }
             parent.gravity = Gravity.CENTER_VERTICAL
 
             existing.forEach { tv ->
-                tv.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                tv.layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
                 tv.gravity = Gravity.CENTER
-                tv.setPadding(0, padV, 0, padV)
+                tv.setPadding(padH, padV, padH, padV)
                 tv.textSize = textSp
                 tv.includeFontPadding = false
                 tv.maxLines = 1
             }
 
-            // Exact order: 🔥 😂 😱 📈 😭 🥹 ❤️ 👏 💀
+            // Compact centered order: 🔥 😂 😱 📈 😭 🥹 ❤️ 👏 💀
             var midIdx = parent.indexOfChild(existing[2]) + 1
             for (emoji in listOf("📈", "😭", "🥹")) {
-                parent.addView(makeEmojiView(emoji, textSp), midIdx++)
+                parent.addView(makeEmojiView(emoji, textSp, padH, padV), midIdx++)
             }
             val endIdx = parent.indexOfChild(existing.last()) + 1
-            parent.addView(makeEmojiView("💀", textSp), endIdx)
+            parent.addView(makeEmojiView("💀", textSp, padH, padV), endIdx)
         }
 
-        styleBar(
+        styleCompactBar(
             binding.vlcFullscreenEmojiBar,
             listOf(binding.fsReactFire, binding.fsReactLaugh, binding.fsReactShock, binding.fsReactHeart, binding.fsReactClap),
-            19f
+            textSp = 18.5f, padH = dp(9), padV = dp(5), centerPill = true
         )
-        styleBar(
+        styleCompactBar(
             binding.ytFullscreenBar,
             listOf(binding.ytReactFire, binding.ytReactLaugh, binding.ytReactShock, binding.ytReactHeart, binding.ytReactClap),
-            18f
+            textSp = 17f, padH = dp(7), padV = dp(4), centerPill = false
         )
     }
 
@@ -3538,6 +3559,48 @@ class MainActivity : AppCompatActivity() {
         binding.rvChat.setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (40 * d).toInt())
         binding.btnJumpLatestChat.translationY = -(34f * d)
         return true
+    }
+
+    private fun setupPremiumLobby() {
+        fun updateAvatar(raw: CharSequence?) {
+            val ch = raw?.toString()?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "C"
+            binding.tvLobbyAvatar.text = ch
+        }
+        updateAvatar(binding.etDisplayName.text)
+        binding.etDisplayName.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { updateAvatar(s) }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+
+        fun selectMode(hostTab: Boolean) {
+            if (hostTab) {
+                binding.tabLobbyHost.setBackgroundResource(R.drawable.bg_lobby_tab_active)
+                binding.tabLobbyHost.setTextColor(Color.WHITE)
+                binding.tabLobbyJoin.background = null
+                binding.tabLobbyJoin.setTextColor(Color.parseColor("#94A3B8"))
+                binding.cardJoinRoom.visibility = View.GONE
+                binding.cardHostRoom.alpha = 0f
+                binding.cardHostRoom.visibility = View.VISIBLE
+                binding.cardHostRoom.animate().alpha(1f).setDuration(180L).start()
+            } else {
+                binding.tabLobbyJoin.setBackgroundResource(R.drawable.bg_lobby_tab_active)
+                binding.tabLobbyJoin.setTextColor(Color.WHITE)
+                binding.tabLobbyHost.background = null
+                binding.tabLobbyHost.setTextColor(Color.parseColor("#94A3B8"))
+                binding.cardHostRoom.visibility = View.GONE
+                binding.cardJoinRoom.alpha = 0f
+                binding.cardJoinRoom.visibility = View.VISIBLE
+                binding.cardJoinRoom.animate().alpha(1f).setDuration(180L).start()
+            }
+        }
+        binding.tabLobbyHost.setOnClickListener { selectMode(true) }
+        binding.tabLobbyJoin.setOnClickListener { selectMode(false) }
+
+        // Smooth hero entrance
+        binding.lobbyHeroBlock.alpha = 0f
+        binding.lobbyHeroBlock.translationY = 18f
+        binding.lobbyHeroBlock.animate().alpha(1f).translationY(0f).setDuration(320L).start()
     }
 
     override fun onDestroy() {
