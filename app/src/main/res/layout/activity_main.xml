@@ -111,7 +111,7 @@
                         </LinearLayout>
 
                         <!-- Dynamic Movie Quote Ticker -->
-                        <TextView android:id="@+id/tvHeroTagline" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:gravity="center" android:text="\"I am Iron Man.\"  —  Tony Stark" android:textColor="#71717A" android:textSize="11.5sp" android:textStyle="italic" />
+                        <TextView android:id="@+id/tvHeroTagline" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:gravity="center" android:text="&quot;I am Iron Man.&quot;  —  Tony Stark" android:textColor="#71717A" android:textSize="11.5sp" android:textStyle="italic" />
                     </LinearLayout>
                 </ScrollView>
                 <!-- TAB 2: AVENGERS SQUAD & ENCRYPTED COMMS -->
@@ -212,7 +212,7 @@
 
                             <TextView android:id="@+id/tvProfileAvatarBig" android:layout_width="74dp" android:layout_height="74dp" android:layout_marginTop="12dp" android:background="@drawable/bg_avatar_medallion" android:elevation="8dp" android:gravity="center" android:text="🦾" android:textSize="34sp" />
                             <TextView android:id="@+id/tvDossierHeroTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:letterSpacing="0.12" android:text="TONY STARK • MARK LXXXV" android:textColor="#FFFFFF" android:textSize="12.5sp" android:textStyle="bold" />
-                            <TextView android:id="@+id/tvDossierQuote" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="\"I am Iron Man.\"" android:textColor="#A1A1AA" android:textSize="11.5sp" android:textStyle="italic" />
+                            <TextView android:id="@+id/tvDossierQuote" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="&quot;I am Iron Man.&quot;" android:textColor="#A1A1AA" android:textSize="11.5sp" android:textStyle="italic" />
 
                             <TextView android:id="@+id/tvProfileFriendId" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:background="@drawable/bg_id_vault_pill" android:letterSpacing="0.18" android:paddingHorizontal="18dp" android:paddingVertical="7dp" android:text="CS-000000" android:textColor="#FBBF24" android:textSize="19sp" android:textStyle="bold" />
 
