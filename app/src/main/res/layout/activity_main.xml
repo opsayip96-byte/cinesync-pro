@@ -519,7 +519,7 @@
                     android:id="@+id/tvStageStatusTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="VLC CINEMA STAGE READY"
+                    android:text="naanam ondo ninak"
                     android:textColor="@color/vlc_orange"
                     android:textSize="13sp"
                     android:textStyle="bold" />

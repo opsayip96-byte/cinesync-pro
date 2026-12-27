@@ -956,7 +956,7 @@ class MainActivity : AppCompatActivity() {
         } else if (!isHost && activeSourceType == SourceType.LOCAL && guestLocalWaitingRaw != null) {
             // Keep tunnel/connecting status visible
         } else {
-            binding.tvStageStatusTitle.text = "VLC CINEMA STAGE READY"
+            binding.tvStageStatusTitle.text = "naanam ondo ninak"
             binding.tvStageStatusHint.text = "Paste a YouTube or Google Drive movie link below,\nor pick a local video file to watch."
         }
     }
@@ -3384,7 +3384,8 @@ class MainActivity : AppCompatActivity() {
             val parent = existing.lastOrNull()?.parent as? LinearLayout ?: return
             if (centerPill) {
                 bar.setBackgroundResource(R.drawable.bg_fs_emoji_pill)
-                bar.setPadding(dp(8), dp(2), dp(8), dp(2))
+                bar.isClickable = true
+                bar.setPadding(dp(10), dp(4), dp(10), dp(4))
                 bar.layoutParams = (bar.layoutParams ?: LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 )).apply {
@@ -3393,12 +3394,12 @@ class MainActivity : AppCompatActivity() {
                         is LinearLayout.LayoutParams -> {
                             gravity = Gravity.END
                             marginEnd = dp(8)
-                            bottomMargin = dp(4)
+                            bottomMargin = dp(18)
                         }
                         is FrameLayout.LayoutParams -> {
                             gravity = Gravity.END or Gravity.BOTTOM
                             marginEnd = dp(8)
-                            bottomMargin = dp(4)
+                            bottomMargin = dp(18)
                         }
                     }
                 }
@@ -3432,12 +3433,12 @@ class MainActivity : AppCompatActivity() {
         styleCompactBar(
             binding.vlcFullscreenEmojiBar,
             listOf(binding.fsReactFire, binding.fsReactLaugh, binding.fsReactShock, binding.fsReactHeart, binding.fsReactClap),
-            textSp = 17.5f, padH = dp(7), padV = dp(5), centerPill = true
+            textSp = 21f, padH = dp(9), padV = dp(8), centerPill = true
         )
         styleCompactBar(
             binding.ytFullscreenBar,
             listOf(binding.ytReactFire, binding.ytReactLaugh, binding.ytReactShock, binding.ytReactHeart, binding.ytReactClap),
-            textSp = 17f, padH = dp(7), padV = dp(4), centerPill = false
+            textSp = 19f, padH = dp(8), padV = dp(6), centerPill = false
         )
     }
 
