@@ -191,6 +191,8 @@ class MainActivity : AppCompatActivity() {
     private val upNextQueue = mutableListOf<UpNextItem>()
     private val roomMembers = ConcurrentHashMap<String, MemberPresence>()
     private val typingUsers = ConcurrentHashMap<String, Pair<String, Long>>()
+    private var socialListener: SocialNetworkManager.Listener? = null
+    private var selectedProfileAvatar: String = "🎬" 
     private var isCurrentlyTyping: Boolean = false
     private var lastTypingSentMs: Long = 0L
     private var typingDotStep: Int = 0
@@ -1086,6 +1088,7 @@ class MainActivity : AppCompatActivity() {
         applyPremiumChatTheme()
         setupTypingIndicator()
         setupPremiumLobby()
+        setupSocialSuite()
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -1733,6 +1736,7 @@ class MainActivity : AppCompatActivity() {
     // ===================== ROOM & SYNC ENGINE =====================
 
     private fun enterRoom(code: String, password: String, host: Boolean) {
+        SocialNetworkManager.setCinemaStatus("Watching")
         currentRoomCode = code
         currentRoomPassword = password
         val crypto = RoomCrypto(code, password)
@@ -1865,6 +1869,7 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(guestLocalRetryTask)
         saveCurrentResumeProgress()
         sendLeavePresence()
+        SocialNetworkManager.setCinemaStatus("Online")
         broadcastTypingState(false)
         typingUsers.clear()
         mainHandler.removeCallbacks(stopTypingBroadcastTask)
@@ -3626,7 +3631,398 @@ class MainActivity : AppCompatActivity() {
         binding.lobbyHeroBlock.animate().alpha(1f).translationY(0f).setDuration(320L).start()
     }
 
+    override fun onStart() {
+        super.onStart()
+        SocialNetworkManager.onActivityForeground(this)
+        refreshSocialTabs()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        SocialNetworkManager.onActivityBackground()
+    }
+
+    // ===================== v6.0 SOCIAL: E2EE PROFILES, FRIENDS, PRIVATE CHAT & 1-TAP INVITES =====================
+
+    private fun setupSocialSuite() {
+        val me = SocialStore.getProfile(this)
+        selectedProfileAvatar = me.avatarEmoji
+        binding.tvLobbyAvatar.text = me.avatarEmoji
+        if (binding.etDisplayName.text.isNullOrBlank()) {
+            binding.etDisplayName.setText(me.displayName)
+        }
+
+        // Bottom Lobby Navigation (Theatre / Friends / Profile)
+        fun switchLobbyTab(tab: Int) {
+            binding.lobbyTabTheatre.visibility = if (tab == 0) View.VISIBLE else View.GONE
+            binding.lobbyTabFriends.visibility = if (tab == 1) View.VISIBLE else View.GONE
+            binding.lobbyTabProfile.visibility = if (tab == 2) View.VISIBLE else View.GONE
+
+            binding.navTabTheatre.background = if (tab == 0) getDrawable(R.drawable.bg_nav_item_active) else null
+            binding.navTabTheatre.setTextColor(Color.parseColor(if (tab == 0) "#FAFAFA" else "#71717A"))
+
+            binding.navTabFriends.background = if (tab == 1) getDrawable(R.drawable.bg_nav_item_active) else null
+            binding.tvNavFriendsLabel.setTextColor(Color.parseColor(if (tab == 1) "#FAFAFA" else "#71717A"))
+
+            binding.navTabProfile.background = if (tab == 2) getDrawable(R.drawable.bg_nav_item_active) else null
+            binding.navTabProfile.setTextColor(Color.parseColor(if (tab == 2) "#FAFAFA" else "#71717A"))
+
+            if (tab == 1 || tab == 2) refreshSocialTabs()
+        }
+        binding.navTabTheatre.setOnClickListener { switchLobbyTab(0) }
+        binding.navTabFriends.setOnClickListener { switchLobbyTab(1) }
+        binding.navTabProfile.setOnClickListener { switchLobbyTab(2) }
+
+        // Add Friend actions
+        binding.btnPasteFriendInput.setOnClickListener {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
+            if (clip.isEmpty()) {
+                Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+            } else {
+                binding.etAddFriendInput.setText(clip)
+            }
+        }
+        binding.btnSendFriendReq.setOnClickListener {
+            val raw = binding.etAddFriendInput.text.toString().trim()
+            if (raw.isEmpty()) {
+                Toast.makeText(this, "Enter a Friend ID (CS-XXXXXX) or paste a Friend Card", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            binding.btnSendFriendReq.text = "Encrypting & Sending..."
+            binding.btnSendFriendReq.isEnabled = false
+            SocialNetworkManager.sendFriendRequest(raw) { ok, msg ->
+                binding.btnSendFriendReq.text = "+ Send Encrypted Friend Request"
+                binding.btnSendFriendReq.isEnabled = true
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                if (ok) binding.etAddFriendInput.setText("")
+            }
+        }
+
+        // Profile tab actions
+        binding.btnCopyFriendId.setOnClickListener {
+            val id = SocialStore.getProfile(this).friendId
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("CineSync Friend ID", id))
+            Toast.makeText(this, "Copied Friend ID: $id", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnShareFriendCard.setOnClickListener {
+            val card = SocialStore.buildShareCard(this)
+            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, card)
+            }
+            startActivity(android.content.Intent.createChooser(share, "Share CineSync Friend Card"))
+        }
+        binding.btnSaveProfile.setOnClickListener {
+            val updated = SocialStore.updateProfile(
+                this,
+                binding.etProfileName.text.toString(),
+                binding.etProfileBio.text.toString(),
+                selectedProfileAvatar
+            )
+            myDisplayName = updated.displayName
+            binding.etDisplayName.setText(updated.displayName)
+            binding.tvLobbyAvatar.text = updated.avatarEmoji
+            SocialNetworkManager.notifyProfileUpdated()
+            Toast.makeText(this, "Profile saved & synced!", Toast.LENGTH_SHORT).show()
+        }
+
+        // Upgrade Room Invite button to show Online Friends (1-Tap E2EE Invite) + Share Link
+        binding.btnShareInvite.setOnClickListener { showCinemaInviteSheet() }
+
+        // Listen for live presence, requests, DMs, and incoming 1-tap room invites
+        val listener = object : SocialNetworkManager.Listener {
+            override fun onSocialUpdated() { refreshSocialTabs() }
+            override fun onRoomInvite(invite: RoomInvitePayload) { showIncomingRoomInviteDialog(invite) }
+        }
+        socialListener = listener
+        SocialNetworkManager.addListener(listener)
+        refreshSocialTabs()
+    }
+
+    private fun refreshSocialTabs() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        fun cardBg(c: String, st: String, r: Int = 16) = GradientDrawable().apply {
+            setColor(Color.parseColor(c)); setStroke(dp(1), Color.parseColor(st)); cornerRadius = dp(r).toFloat()
+        }
+
+        val me = SocialStore.getProfile(this)
+        binding.tvLobbyAvatar.text = me.avatarEmoji
+        binding.tvProfileAvatarBig.text = selectedProfileAvatar
+        binding.tvProfileFriendId.text = me.friendId
+        if (!binding.etProfileName.hasFocus()) binding.etProfileName.setText(me.displayName)
+        if (!binding.etProfileBio.hasFocus()) binding.etProfileBio.setText(me.bio)
+
+        // Avatar picker chips
+        binding.llAvatarPicker.removeAllViews()
+        for (av in SocialStore.AVATAR_CHOICES) {
+            val picked = av == selectedProfileAvatar
+            binding.llAvatarPicker.addView(TextView(this).apply {
+                text = av; textSize = 22f; gravity = Gravity.CENTER
+                background = cardBg(if (picked) "#2B170F" else "#121217", if (picked) "#FF6B00" else "#26FFFFFF", 14)
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    selectedProfileAvatar = av
+                    binding.tvProfileAvatarBig.text = av
+                    refreshSocialTabs()
+                }
+            })
+        }
+
+        // Connection badge & bottom attention count
+        binding.tvSocialConnStatus.text = if (SocialNetworkManager.isConnected) "● E2EE Ready" else "● Connecting..."
+        binding.tvSocialConnStatus.setTextColor(Color.parseColor(if (SocialNetworkManager.isConnected) "#34D399" else "#FBBF24"))
+
+        val attn = SocialStore.totalAttentionCount(this)
+        binding.tvNavFriendsBadge.visibility = if (attn > 0) View.VISIBLE else View.GONE
+        binding.tvNavFriendsBadge.text = if (attn > 9) "9+" else attn.toString()
+
+        // Incoming Friend Requests
+        val reqs = SocialStore.getRequests(this)
+        binding.llRequestsHeader.visibility = if (reqs.isEmpty()) View.GONE else View.VISIBLE
+        binding.llFriendRequestsList.removeAllViews()
+        for (r in reqs) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = cardBg("#18130F", "#66F59E0B", 16)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            }
+            row.addView(TextView(this).apply {
+                text = r.fromAvatar; textSize = 20f; gravity = Gravity.CENTER
+                background = getDrawable(R.drawable.bg_lobby_avatar)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            })
+            val info = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
+            }
+            info.addView(TextView(this).apply { text = r.fromName; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) })
+            info.addView(TextView(this).apply { text = "${r.fromId} • Wants to connect"; setTextColor(Color.parseColor("#A1A1AA")); textSize = 11.5f })
+            row.addView(info)
+            row.addView(TextView(this).apply {
+                text = "Accept"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                background = getDrawable(R.drawable.bg_lobby_cta_host)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                setOnClickListener {
+                    SocialNetworkManager.acceptFriendRequest(r)
+                    Toast.makeText(this@MainActivity, "Added ${r.fromName}!", Toast.LENGTH_SHORT).show()
+                }
+            })
+            row.addView(TextView(this).apply {
+                text = "✕"; setTextColor(Color.parseColor("#A1A1AA")); textSize = 14f
+                setPadding(dp(10), dp(6), dp(4), dp(6))
+                setOnClickListener { SocialNetworkManager.declineFriendRequest(r) }
+            })
+            binding.llFriendRequestsList.addView(row)
+        }
+
+        // Friends List (sorted online first, then most recent message)
+        val friends = SocialStore.getFriends(this).sortedWith(
+            compareByDescending<FriendRecord> { SocialNetworkManager.isFriendOnline(it.friendId) }
+                .thenByDescending { it.unreadCount }
+                .thenByDescending { it.lastMsgTimeMs }
+        )
+        binding.tvFriendsEmpty.visibility = if (friends.isEmpty()) View.VISIBLE else View.GONE
+        binding.llFriendsList.removeAllViews()
+        for (f in friends) {
+            val pres = SocialNetworkManager.getPresence(f.friendId)
+            val statusStr = when {
+                pres.isOnline && pres.statusText.equals("Watching", ignoreCase = true) -> "🎬 Watching"
+                pres.isOnline -> "● Online"
+                else -> "○ Offline"
+            }
+            val statusCol = when {
+                pres.isOnline && pres.statusText.equals("Watching", ignoreCase = true) -> "#FBBF24"
+                pres.isOnline -> "#34D399"
+                else -> "#71717A"
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = cardBg("#121216", if (pres.isOnline) "#4434D399" else "#24FFFFFF", 16)
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                setOnClickListener {
+                    val i = android.content.Intent(this@MainActivity, PrivateChatActivity::class.java)
+                    i.putExtra(PrivateChatActivity.EXTRA_FRIEND_ID, f.friendId)
+                    startActivity(i)
+                }
+                setOnLongClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Remove ${f.displayName}?")
+                        .setMessage("This removes ${f.displayName} and deletes their local private chat history on your phone.")
+                        .setPositiveButton("Remove") { _, _ ->
+                            SocialStore.removeFriend(this@MainActivity, f.friendId)
+                            refreshSocialTabs()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    true
+                }
+            }
+            row.addView(TextView(this).apply {
+                text = f.avatarEmoji; textSize = 21f; gravity = Gravity.CENTER
+                background = getDrawable(R.drawable.bg_lobby_avatar)
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+            })
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(11) }
+            }
+            val topLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            topLine.addView(TextView(this).apply {
+                text = f.displayName; setTextColor(Color.WHITE); textSize = 14.5f; setTypeface(null, Typeface.BOLD)
+            })
+            topLine.addView(TextView(this).apply {
+                text = "  $statusStr"; setTextColor(Color.parseColor(statusCol)); textSize = 11f; setTypeface(null, Typeface.BOLD)
+            })
+            col.addView(topLine)
+            col.addView(TextView(this).apply {
+                text = f.lastMsgPreview.ifBlank { f.bio.ifBlank { "Tap to start encrypted private chat" } }
+                setTextColor(Color.parseColor("#A1A1AA")); textSize = 12f; maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            row.addView(col)
+            if (f.unreadCount > 0) {
+                row.addView(TextView(this).apply {
+                    text = f.unreadCount.toString(); setTextColor(Color.WHITE); textSize = 11f; setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER; background = getDrawable(R.drawable.bg_badge_ember)
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                })
+            } else {
+                row.addView(TextView(this).apply {
+                    text = "💬"; textSize = 16f; setPadding(dp(6), 0, dp(2), 0)
+                })
+            }
+            binding.llFriendsList.addView(row)
+        }
+    }
+
+    private fun showCinemaInviteSheet() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        fun bg(c: String, st: String, r: Int = 14) = GradientDrawable().apply {
+            setColor(Color.parseColor(c)); setStroke(dp(1), Color.parseColor(st)); cornerRadius = dp(r).toFloat()
+        }
+
+        val dialog = Dialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg("#0D0D11", "#33FFFFFF", 20)
+            setPadding(dp(18), dp(18), dp(18), dp(14))
+        }
+        root.addView(TextView(this).apply {
+            text = "🎟️ Invite to Cinema Room $currentRoomCode"
+            setTextColor(Color.WHITE); textSize = 16.5f; setTypeface(null, Typeface.BOLD)
+        })
+        root.addView(TextView(this).apply {
+            text = "Send an end-to-end encrypted 1-tap pass to online friends:"
+            setTextColor(Color.parseColor("#A1A1AA")); textSize = 12f; setPadding(0, dp(4), 0, dp(10))
+        })
+
+        val friends = SocialStore.getFriends(this).sortedByDescending { SocialNetworkManager.isFriendOnline(it.friendId) }
+        val onlineFriends = friends.filter { SocialNetworkManager.isFriendOnline(it.friendId) }
+        val movieTitle = binding.tvVlcTitle.text?.toString().orEmpty()
+
+        if (onlineFriends.isEmpty()) {
+            root.addView(TextView(this).apply {
+                text = if (friends.isEmpty()) "No friends added yet. Add friends in the lobby Friends tab to 1-tap invite them!"
+                       else "None of your friends are currently online in CineSync Pro."
+                setTextColor(Color.parseColor("#71717A")); textSize = 12.5f
+                background = bg("#141418", "#20FFFFFF", 12)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+            })
+        } else {
+            for (f in onlineFriends) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = bg("#15151A", "#3834D399", 12)
+                    setPadding(dp(10), dp(9), dp(10), dp(9))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                }
+                row.addView(TextView(this).apply { text = "${f.avatarEmoji}  ${f.displayName}"; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                val btn = TextView(this).apply {
+                    text = "Send Pass"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                    background = getDrawable(R.drawable.bg_lobby_cta_host)
+                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                }
+                btn.setOnClickListener {
+                    val sent = SocialNetworkManager.sendRoomInvite(f, currentRoomCode, currentRoomPassword, movieTitle)
+                    if (sent) {
+                        btn.text = "Sent ✓"
+                        btn.background = bg("#133022", "#34D399", 10)
+                        btn.isEnabled = false
+                    } else {
+                        Toast.makeText(this@MainActivity, "Failed to send invite", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                row.addView(btn)
+                root.addView(row)
+            }
+        }
+
+        val shareText = buildString {
+            append("🎬 Join my CineSync Pro Cinema Room!\n")
+            append("Code: $currentRoomCode\n")
+            if (currentRoomPassword.isNotBlank()) append("Password: $currentRoomPassword\n")
+            append("Link: cinesync://room?code=$currentRoomCode&pass=$currentRoomPassword")
+        }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        }
+        btnRow.addView(TextView(this).apply {
+            text = "📋 Copy Pass"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            background = bg("#1A1A20", "#30FFFFFF", 12); setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("CineSync Room Pass", shareText))
+                Toast.makeText(this@MainActivity, "Copied Room Pass!", Toast.LENGTH_SHORT).show()
+            }
+        })
+        btnRow.addView(TextView(this).apply {
+            text = "↗ Share Link"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#09090B")); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            background = getDrawable(R.drawable.bg_lobby_cta_join); setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) }
+            setOnClickListener {
+                dialog.dismiss()
+                val sh = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                }
+                startActivity(android.content.Intent.createChooser(sh, "Share Cinema Invite"))
+            }
+        })
+        root.addView(btnRow)
+        root.addView(TextView(this).apply {
+            text = "Close"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#71717A")); textSize = 13f; setPadding(dp(8), dp(12), dp(8), dp(2))
+            setOnClickListener { dialog.dismiss() }
+        })
+        dialog.setContentView(root)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.show()
+    }
+
+    private fun showIncomingRoomInviteDialog(inv: RoomInvitePayload) {
+        if (isFinishing || isDestroyed) return
+        if (currentRoomCode.equals(inv.roomCode, ignoreCase = true)) return
+        val movieLine = if (inv.movieTitle.isNotBlank()) "\nNow Playing: ${inv.movieTitle}" else ""
+        AlertDialog.Builder(this)
+            .setTitle("${inv.fromAvatar}  Cinema Invite from ${inv.fromName}")
+            .setMessage("${inv.fromName} invited you to private E2EE Room ${inv.roomCode}.$movieLine\n\nTap Join Now to enter instantly!")
+            .setPositiveButton("🎬 Join Now") { _, _ ->
+                myDisplayName = SocialStore.getProfile(this).displayName
+                enterRoom(inv.roomCode, inv.roomPassword, host = false)
+            }
+            .setNegativeButton("Not Now", null)
+            .show()
+    }
+
     override fun onDestroy() {
+        socialListener?.let { SocialNetworkManager.removeListener(it) }
         if (isFinishing) {
             RoomKeepAliveService.stop(this)
             clearTempMediaCache()

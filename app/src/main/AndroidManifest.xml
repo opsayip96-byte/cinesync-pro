@@ -47,5 +47,9 @@
                     android:scheme="cinesync" />
             </intent-filter>
         </activity>
+            <activity
+            android:name=".PrivateChatActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
