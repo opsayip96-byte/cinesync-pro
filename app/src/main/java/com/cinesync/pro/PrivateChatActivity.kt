@@ -147,15 +147,15 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         val pres = SocialNetworkManager.getPresence(peerId)
         when {
             pres.isOnline && pres.statusText.equals("Watching", ignoreCase = true) -> {
-                tvStatus.text = "🎬 Watching in Cinema Room"
+                tvStatus.text = "🎬 In Screening Bay"
                 tvStatus.setTextColor(Color.parseColor("#FBBF24"))
             }
             pres.isOnline -> {
-                tvStatus.text = "● Online"
+                tvStatus.text = "⚡ Ready for Battle"
                 tvStatus.setTextColor(Color.parseColor("#34D399"))
             }
             else -> {
-                tvStatus.text = "○ Offline • Messages deliver when online"
+                tvStatus.text = "○ Off-Grid • Comms deliver when online"
                 tvStatus.setTextColor(Color.parseColor("#71717A"))
             }
         }

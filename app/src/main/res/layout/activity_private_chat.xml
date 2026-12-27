@@ -90,7 +90,7 @@
         android:background="@drawable/bg_lobby_chip"
         android:paddingHorizontal="12dp"
         android:paddingVertical="4dp"
-        android:text="🔒 End-to-End Encrypted • ECDH P-256 + AES-256-GCM"
+        android:text="🔒 J.A.R.V.I.S. E2EE • ECDH P-256 + AES-256-GCM"
         android:textColor="#A1A1AA"
         android:textSize="10.5sp" />
 
@@ -123,7 +123,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:background="@android:color/transparent"
-            android:hint="Private encrypted message..."
+            android:hint="Encrypted Stark comms..."
             android:inputType="textCapSentences|textMultiLine"
             android:maxLines="4"
             android:paddingHorizontal="10dp"

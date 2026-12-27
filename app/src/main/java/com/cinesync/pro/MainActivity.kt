@@ -2895,7 +2895,7 @@ class MainActivity : AppCompatActivity() {
         curtainLastNum = -1
         exoPlayer?.playWhenReady = false
         binding.tvCurtainMovieTitle.text = title
-        binding.tvCurtainHint.text = "Pre-buffering every screen for exact frame-lock..."
+        binding.tvCurtainHint.text = "Opening Bifrost frame-lock across all screens..."
         binding.curtainOverlay.alpha = 1f
         binding.curtainOverlay.visibility = View.VISIBLE
         mainHandler.removeCallbacks(curtainTickTask)
@@ -2919,7 +2919,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (isHost) {
             broadcastCurrentState(bumpEpoch = false)
-            updateSyncPill("🎬 LIGHTS OUT • SYNCED", "#22C55E")
+            updateSyncPill("⚡ AVENGERS ASSEMBLED • SYNCED", "#22C55E")
         }
     }
 
@@ -3460,7 +3460,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.etChatInput.setBackgroundColor(Color.TRANSPARENT)
-        binding.etChatInput.hint = "Message the cinema room..."
+        binding.etChatInput.hint = "Comms to the Avengers bay..."
         binding.etChatInput.setHintTextColor(Color.parseColor("#64748B"))
         binding.etChatInput.setPadding(dp(8), dp(6), dp(8), dp(6))
 
@@ -3578,7 +3578,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupPremiumLobby() {
         fun updateAvatar(raw: CharSequence?) {
             val ch = raw?.toString()?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "C"
-            binding.tvLobbyAvatar.text = ch
+            // Avatar managed by AvengersTheme
         }
         updateAvatar(binding.etDisplayName.text)
         binding.etDisplayName.addTextChangedListener(object : android.text.TextWatcher {
@@ -3642,83 +3642,117 @@ class MainActivity : AppCompatActivity() {
         SocialNetworkManager.onActivityBackground()
     }
 
-    // ===================== v6.0 SOCIAL: E2EE PROFILES, FRIENDS, PRIVATE CHAT & 1-TAP INVITES =====================
+    // ===================== v6.0 SOCIAL: AVENGERS COMMAND, LIVE THEME & E2EE COMMS =====================
+
+    private var activeLobbyTabIndex: Int = 0
+
+    private fun applyAvengerVisualTheme(hero: AvengerHero) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        binding.avengersHudBg.setThemeColors(hero.primaryColor, hero.secondaryColor)
+        binding.tvLobbyAvatar.text = hero.keyEmoji
+        binding.tvLobbyHeroRole.text = "${hero.heroName.uppercase()}  •  ${hero.realm}"
+        binding.tvLobbyHeroRole.setTextColor(hero.secondaryColor)
+        binding.tvHeroTagline.text = "${hero.quote}  —  ${hero.heroName}"
+
+        binding.tvProfileAvatarBig.text = hero.keyEmoji
+        binding.tvDossierEarthTag.text = "${hero.realm}  •  CLEARANCE 10"
+        binding.tvDossierEarthTag.setTextColor(hero.secondaryColor)
+        binding.tvDossierHeroTitle.text = hero.codename
+        binding.tvDossierQuote.text = hero.quote
+
+        binding.cardDossierPass.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.argb(242, 22, 16, 20),
+                Color.argb(246, 10, 10, 14)
+            )
+        ).apply {
+            setStroke(dp(1), Color.argb(175, Color.red(hero.primaryColor), Color.green(hero.primaryColor), Color.blue(hero.primaryColor)))
+            cornerRadius = dp(22).toFloat()
+        }
+
+        // Update active bottom dock tint dynamically to match selected Avenger
+        val activeTint = android.content.res.ColorStateList.valueOf(hero.primaryColor)
+        val idleTint = android.content.res.ColorStateList.valueOf(Color.parseColor("#71717A"))
+        val activeBg = GradientDrawable().apply {
+            setColor(Color.argb(56, Color.red(hero.primaryColor), Color.green(hero.primaryColor), Color.blue(hero.primaryColor)))
+            setStroke(dp(1), Color.argb(145, Color.red(hero.primaryColor), Color.green(hero.primaryColor), Color.blue(hero.primaryColor)))
+            cornerRadius = dp(16).toFloat()
+        }
+        binding.navTabTheatre.background = if (activeLobbyTabIndex == 0) activeBg else null
+        binding.navTabTheatre.setTextColor(Color.parseColor(if (activeLobbyTabIndex == 0) "#FAFAFA" else "#71717A"))
+        binding.navTabTheatre.compoundDrawableTintList = if (activeLobbyTabIndex == 0) activeTint else idleTint
+
+        binding.navTabFriends.background = if (activeLobbyTabIndex == 1) activeBg else null
+        binding.tvNavFriendsLabel.setTextColor(Color.parseColor(if (activeLobbyTabIndex == 1) "#FAFAFA" else "#71717A"))
+        binding.tvNavFriendsLabel.compoundDrawableTintList = if (activeLobbyTabIndex == 1) activeTint else idleTint
+
+        binding.navTabProfile.background = if (activeLobbyTabIndex == 2) activeBg else null
+        binding.navTabProfile.setTextColor(Color.parseColor(if (activeLobbyTabIndex == 2) "#FAFAFA" else "#71717A"))
+        binding.navTabProfile.compoundDrawableTintList = if (activeLobbyTabIndex == 2) activeTint else idleTint
+    }
 
     private fun setupSocialSuite() {
         val me = SocialStore.getProfile(this)
-        selectedProfileAvatar = me.avatarEmoji
-        binding.tvLobbyAvatar.text = me.avatarEmoji
+        val initialHero = AvengersTheme.forAvatar(me.avatarEmoji)
+        selectedProfileAvatar = initialHero.keyEmoji
         if (binding.etDisplayName.text.isNullOrBlank()) {
             binding.etDisplayName.setText(me.displayName)
         }
 
-        // Bottom Lobby Navigation (Theatre / Friends / Profile)
         fun switchLobbyTab(tab: Int) {
+            activeLobbyTabIndex = tab
             binding.lobbyTabTheatre.visibility = if (tab == 0) View.VISIBLE else View.GONE
             binding.lobbyTabFriends.visibility = if (tab == 1) View.VISIBLE else View.GONE
             binding.lobbyTabProfile.visibility = if (tab == 2) View.VISIBLE else View.GONE
-
-            val activeTint = android.content.res.ColorStateList.valueOf(Color.parseColor("#FF7A18"))
-            val idleTint = android.content.res.ColorStateList.valueOf(Color.parseColor("#71717A"))
-
-            binding.navTabTheatre.background = if (tab == 0) getDrawable(R.drawable.bg_nav_item_active) else null
-            binding.navTabTheatre.setTextColor(Color.parseColor(if (tab == 0) "#FAFAFA" else "#71717A"))
-            binding.navTabTheatre.compoundDrawableTintList = if (tab == 0) activeTint else idleTint
-
-            binding.navTabFriends.background = if (tab == 1) getDrawable(R.drawable.bg_nav_item_active) else null
-            binding.tvNavFriendsLabel.setTextColor(Color.parseColor(if (tab == 1) "#FAFAFA" else "#71717A"))
-            binding.tvNavFriendsLabel.compoundDrawableTintList = if (tab == 1) activeTint else idleTint
-
-            binding.navTabProfile.background = if (tab == 2) getDrawable(R.drawable.bg_nav_item_active) else null
-            binding.navTabProfile.setTextColor(Color.parseColor(if (tab == 2) "#FAFAFA" else "#71717A"))
-            binding.navTabProfile.compoundDrawableTintList = if (tab == 2) activeTint else idleTint
-
+            applyAvengerVisualTheme(AvengersTheme.forAvatar(selectedProfileAvatar))
             if (tab == 1 || tab == 2) refreshSocialTabs()
         }
         binding.navTabTheatre.setOnClickListener { switchLobbyTab(0) }
         binding.navTabFriends.setOnClickListener { switchLobbyTab(1) }
         binding.navTabProfile.setOnClickListener { switchLobbyTab(2) }
+        binding.tvLobbyAvatar.setOnClickListener { switchLobbyTab(2) }
 
-        // Add Friend actions
         binding.btnPasteFriendInput.setOnClickListener {
             val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
-            if (clip.isEmpty()) {
-                Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
-            } else {
-                binding.etAddFriendInput.setText(clip)
-            }
+            if (clip.isEmpty()) Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+            else binding.etAddFriendInput.setText(clip)
         }
         binding.btnSendFriendReq.setOnClickListener {
             val raw = binding.etAddFriendInput.text.toString().trim()
             if (raw.isEmpty()) {
-                Toast.makeText(this, "Enter a Friend ID (CS-XXXXXX) or paste a Friend Card", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Enter an Agent ID (CS-XXXXXX) or paste a S.H.I.E.L.D. Pass", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            binding.btnSendFriendReq.text = "Encrypting & Sending..."
+            binding.btnSendFriendReq.text = "Transmitting Summons..."
             binding.btnSendFriendReq.isEnabled = false
             SocialNetworkManager.sendFriendRequest(raw) { ok, msg ->
-                binding.btnSendFriendReq.text = "Send Encrypted Request"
+                binding.btnSendFriendReq.text = "⚡  SEND AVENGERS SUMMONS"
                 binding.btnSendFriendReq.isEnabled = true
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 if (ok) binding.etAddFriendInput.setText("")
             }
         }
 
-        // Profile tab actions
-        binding.btnCopyFriendId.setOnClickListener {
-            val id = SocialStore.getProfile(this).friendId
-            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("CineSync Friend ID", id))
-            Toast.makeText(this, "Copied Friend ID: $id", Toast.LENGTH_SHORT).show()
-        }
-        binding.btnShareFriendCard.setOnClickListener {
+        val sharePassAction = View.OnClickListener {
             val card = SocialStore.buildShareCard(this)
             val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(android.content.Intent.EXTRA_TEXT, card)
             }
-            startActivity(android.content.Intent.createChooser(share, "Share CineSync Friend Card"))
+            startActivity(android.content.Intent.createChooser(share, "Share S.H.I.E.L.D. Pass"))
+        }
+        binding.btnShareFriendCard.setOnClickListener(sharePassAction)
+        binding.btnQuickShareEmpty.setOnClickListener(sharePassAction)
+
+        binding.btnCopyFriendId.setOnClickListener {
+            val id = SocialStore.getProfile(this).friendId
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Avenger Agent ID", id))
+            Toast.makeText(this, "Copied Agent ID: $id", Toast.LENGTH_SHORT).show()
         }
         binding.btnSaveProfile.setOnClickListener {
             val updated = SocialStore.updateProfile(
@@ -3729,21 +3763,20 @@ class MainActivity : AppCompatActivity() {
             )
             myDisplayName = updated.displayName
             binding.etDisplayName.setText(updated.displayName)
-            binding.tvLobbyAvatar.text = updated.avatarEmoji
+            applyAvengerVisualTheme(AvengersTheme.forAvatar(updated.avatarEmoji))
             SocialNetworkManager.notifyProfileUpdated()
-            Toast.makeText(this, "Profile saved & synced!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Avenger Dossier locked & synced!", Toast.LENGTH_SHORT).show()
         }
 
-        // Upgrade Room Invite button to show Online Friends (1-Tap E2EE Invite) + Share Link
         binding.btnShareInvite.setOnClickListener { showCinemaInviteSheet() }
 
-        // Listen for live presence, requests, DMs, and incoming 1-tap room invites
         val listener = object : SocialNetworkManager.Listener {
             override fun onSocialUpdated() { refreshSocialTabs() }
             override fun onRoomInvite(invite: RoomInvitePayload) { showIncomingRoomInviteDialog(invite) }
         }
         socialListener = listener
         SocialNetworkManager.addListener(listener)
+        applyAvengerVisualTheme(initialHero)
         refreshSocialTabs()
     }
 
@@ -3755,90 +3788,114 @@ class MainActivity : AppCompatActivity() {
         }
 
         val me = SocialStore.getProfile(this)
-        binding.tvLobbyAvatar.text = me.avatarEmoji
-        binding.tvProfileAvatarBig.text = selectedProfileAvatar
+        val activeHero = AvengersTheme.forAvatar(selectedProfileAvatar)
+        applyAvengerVisualTheme(activeHero)
         binding.tvProfileFriendId.text = me.friendId
         if (!binding.etProfileName.hasFocus()) binding.etProfileName.setText(me.displayName)
         if (!binding.etProfileBio.hasFocus()) binding.etProfileBio.setText(me.bio)
 
-        // Avatar picker chips
+        // Interactive 8-Avenger Character Cards (tap to live-retheme entire app!)
         binding.llAvatarPicker.removeAllViews()
-        for (av in SocialStore.AVATAR_CHOICES) {
-            val picked = av == selectedProfileAvatar
-            binding.llAvatarPicker.addView(TextView(this).apply {
-                text = av; textSize = 22f; gravity = Gravity.CENTER
-                background = cardBg(if (picked) "#24140D" else "#111116", if (picked) "#FF7A18" else "#22FFFFFF", 24)
-                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) }
+        for (hero in AvengersTheme.HEROES) {
+            val picked = hero.keyEmoji == selectedProfileAvatar
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    setColor(if (picked) Color.argb(65, Color.red(hero.primaryColor), Color.green(hero.primaryColor), Color.blue(hero.primaryColor)) else Color.parseColor("#111117"))
+                    setStroke(dp(if (picked) 2 else 1), if (picked) hero.primaryColor else Color.parseColor("#24FFFFFF"))
+                    cornerRadius = dp(16).toFloat()
+                }
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(dp(86), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
                 setOnClickListener {
-                    selectedProfileAvatar = av
-                    binding.tvProfileAvatarBig.text = av
+                    selectedProfileAvatar = hero.keyEmoji
+                    SocialStore.updateProfile(this@MainActivity, binding.etProfileName.text.toString().ifBlank { me.displayName }, binding.etProfileBio.text.toString(), hero.keyEmoji)
+                    SocialNetworkManager.notifyProfileUpdated()
+                    applyAvengerVisualTheme(hero)
                     refreshSocialTabs()
                 }
+            }
+            tile.addView(TextView(this).apply { text = hero.keyEmoji; textSize = 23f; gravity = Gravity.CENTER })
+            tile.addView(TextView(this).apply {
+                text = hero.heroName.substringBefore(" ")
+                setTextColor(if (picked) Color.WHITE else Color.parseColor("#A1A1AA"))
+                textSize = 10.5f; setTypeface(null, Typeface.BOLD); maxLines = 1
+                setPadding(0, dp(3), 0, 0)
             })
+            binding.llAvatarPicker.addView(tile)
         }
 
-        // Connection badge & bottom attention count
-        binding.tvSocialConnStatus.text = if (SocialNetworkManager.isConnected) "E2EE Ready" else "Connecting..."
+        // Connection & live telemetry stats
+        binding.tvSocialConnStatus.text = if (SocialNetworkManager.isConnected) "J.A.R.V.I.S. LIVE" else "Linking..."
         binding.tvSocialConnStatus.setTextColor(Color.parseColor(if (SocialNetworkManager.isConnected) "#34D399" else "#FBBF24"))
 
+        val reqs = SocialStore.getRequests(this)
+        val friends = SocialStore.getFriends(this).sortedWith(
+            compareByDescending<FriendRecord> { SocialNetworkManager.isFriendOnline(it.friendId) }
+                .thenByDescending { it.unreadCount }
+                .thenByDescending { it.lastMsgTimeMs }
+        )
+        val onlineCount = friends.count { SocialNetworkManager.isFriendOnline(it.friendId) }
         val attn = SocialStore.totalAttentionCount(this)
+
+        binding.tvHqOnlineCount.text = "$onlineCount ONLINE"
+        binding.tvSquadOnlineStat.text = onlineCount.toString()
+        binding.tvSquadTotalStat.text = friends.size.toString()
+        binding.tvSquadAlertStat.text = attn.toString()
+
         binding.tvNavFriendsBadge.visibility = if (attn > 0) View.VISIBLE else View.GONE
         binding.tvNavFriendsBadge.text = if (attn > 9) "9+" else attn.toString()
 
-        // Incoming Friend Requests
-        val reqs = SocialStore.getRequests(this)
+        // Incoming Summons
         binding.llRequestsHeader.visibility = if (reqs.isEmpty()) View.GONE else View.VISIBLE
         binding.llFriendRequestsList.removeAllViews()
         for (r in reqs) {
+            val h = AvengersTheme.forAvatar(r.fromAvatar)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = cardBg("#18130F", "#66F59E0B", 16)
+                background = cardBg("#181212", "#88F59E0B", 16)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
             }
             row.addView(TextView(this).apply {
-                text = r.fromAvatar; textSize = 20f; gravity = Gravity.CENTER
-                background = getDrawable(R.drawable.bg_lobby_avatar)
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                text = h.keyEmoji; textSize = 20f; gravity = Gravity.CENTER
+                background = getDrawable(R.drawable.bg_avatar_medallion)
+                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
             })
             val info = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
             }
             info.addView(TextView(this).apply { text = r.fromName; setTextColor(Color.WHITE); textSize = 14f; setTypeface(null, Typeface.BOLD) })
-            info.addView(TextView(this).apply { text = "${r.fromId} • Wants to connect"; setTextColor(Color.parseColor("#A1A1AA")); textSize = 11.5f })
+            info.addView(TextView(this).apply { text = "${h.heroName} • ${r.fromId}"; setTextColor(Color.parseColor("#FBBF24")); textSize = 11f })
             row.addView(info)
             row.addView(TextView(this).apply {
-                text = "Accept"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                text = "Recruit"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
                 background = getDrawable(R.drawable.bg_lobby_cta_host)
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 setOnClickListener {
                     SocialNetworkManager.acceptFriendRequest(r)
-                    Toast.makeText(this@MainActivity, "Added ${r.fromName}!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "${r.fromName} joined your Avengers Squad!", Toast.LENGTH_SHORT).show()
                 }
             })
             row.addView(TextView(this).apply {
-                text = "✕"; setTextColor(Color.parseColor("#A1A1AA")); textSize = 14f
-                setPadding(dp(10), dp(6), dp(4), dp(6))
+                text = "✕"; setTextColor(Color.parseColor("#A1A1AA")); textSize = 14f; setPadding(dp(10), dp(6), dp(4), dp(6))
                 setOnClickListener { SocialNetworkManager.declineFriendRequest(r) }
             })
             binding.llFriendRequestsList.addView(row)
         }
 
-        // Friends List (sorted online first, then most recent message)
-        val friends = SocialStore.getFriends(this).sortedWith(
-            compareByDescending<FriendRecord> { SocialNetworkManager.isFriendOnline(it.friendId) }
-                .thenByDescending { it.unreadCount }
-                .thenByDescending { it.lastMsgTimeMs }
-        )
+        // Assembled Squad List
         binding.tvFriendsEmpty.visibility = if (friends.isEmpty()) View.VISIBLE else View.GONE
         binding.llFriendsList.removeAllViews()
         for (f in friends) {
+            val hero = AvengersTheme.forAvatar(f.avatarEmoji)
             val pres = SocialNetworkManager.getPresence(f.friendId)
             val statusStr = when {
-                pres.isOnline && pres.statusText.equals("Watching", ignoreCase = true) -> "🎬 Watching"
-                pres.isOnline -> "● Online"
-                else -> "○ Offline"
+                pres.isOnline && pres.statusText.equals("Watching", ignoreCase = true) -> "🎬 In Screening Bay"
+                pres.isOnline -> "⚡ Ready for Battle"
+                else -> "○ Off-Grid"
             }
             val statusCol = when {
                 pres.isOnline && pres.statusText.equals("Watching", ignoreCase = true) -> "#FBBF24"
@@ -3847,7 +3904,11 @@ class MainActivity : AppCompatActivity() {
             }
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = cardBg("#121216", if (pres.isOnline) "#4434D399" else "#24FFFFFF", 16)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#E6111117"))
+                    setStroke(dp(1), if (pres.isOnline) Color.argb(120, Color.red(hero.primaryColor), Color.green(hero.primaryColor), Color.blue(hero.primaryColor)) else Color.parseColor("#22FFFFFF"))
+                    cornerRadius = dp(16).toFloat()
+                }
                 setPadding(dp(12), dp(11), dp(12), dp(11))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 setOnClickListener {
@@ -3857,49 +3918,36 @@ class MainActivity : AppCompatActivity() {
                 }
                 setOnLongClickListener {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Remove ${f.displayName}?")
-                        .setMessage("This removes ${f.displayName} and deletes their local private chat history on your phone.")
-                        .setPositiveButton("Remove") { _, _ ->
-                            SocialStore.removeFriend(this@MainActivity, f.friendId)
-                            refreshSocialTabs()
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
+                        .setTitle("Remove ${f.displayName} from Squad?")
+                        .setMessage("Deletes local encrypted comms history with ${f.displayName} on this device.")
+                        .setPositiveButton("Remove") { _, _ -> SocialStore.removeFriend(this@MainActivity, f.friendId); refreshSocialTabs() }
+                        .setNegativeButton("Cancel", null).show()
                     true
                 }
             }
             row.addView(TextView(this).apply {
-                text = f.avatarEmoji; textSize = 21f; gravity = Gravity.CENTER
-                background = getDrawable(R.drawable.bg_lobby_avatar)
-                layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                text = hero.keyEmoji; textSize = 22f; gravity = Gravity.CENTER
+                background = getDrawable(R.drawable.bg_avatar_medallion)
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
             })
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(11) }
             }
             val topLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            topLine.addView(TextView(this).apply {
-                text = f.displayName; setTextColor(Color.WHITE); textSize = 14.5f; setTypeface(null, Typeface.BOLD)
-            })
-            topLine.addView(TextView(this).apply {
-                text = "  $statusStr"; setTextColor(Color.parseColor(statusCol)); textSize = 11f; setTypeface(null, Typeface.BOLD)
-            })
+            topLine.addView(TextView(this).apply { text = f.displayName; setTextColor(Color.WHITE); textSize = 14.5f; setTypeface(null, Typeface.BOLD) })
+            topLine.addView(TextView(this).apply { text = "  •  ${hero.heroName}"; setTextColor(hero.secondaryColor); textSize = 11f; setTypeface(null, Typeface.BOLD) })
             col.addView(topLine)
             col.addView(TextView(this).apply {
-                text = f.lastMsgPreview.ifBlank { f.bio.ifBlank { "Tap to start encrypted private chat" } }
-                setTextColor(Color.parseColor("#A1A1AA")); textSize = 12f; maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                text = "$statusStr  —  ${f.lastMsgPreview.ifBlank { f.bio.ifBlank { "Tap for encrypted comms" } }}"
+                setTextColor(Color.parseColor(if (pres.isOnline) statusCol else "#A1A1AA"))
+                textSize = 11.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             })
             row.addView(col)
             if (f.unreadCount > 0) {
                 row.addView(TextView(this).apply {
                     text = f.unreadCount.toString(); setTextColor(Color.WHITE); textSize = 11f; setTypeface(null, Typeface.BOLD)
-                    gravity = Gravity.CENTER; background = getDrawable(R.drawable.bg_badge_ember)
-                    setPadding(dp(7), dp(2), dp(7), dp(2))
-                })
-            } else {
-                row.addView(TextView(this).apply {
-                    text = "💬"; textSize = 16f; setPadding(dp(6), 0, dp(2), 0)
+                    gravity = Gravity.CENTER; background = getDrawable(R.drawable.bg_badge_ember); setPadding(dp(7), dp(2), dp(7), dp(2))
                 })
             }
             binding.llFriendsList.addView(row)
@@ -3916,15 +3964,15 @@ class MainActivity : AppCompatActivity() {
         val dialog = Dialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg("#0D0D11", "#33FFFFFF", 20)
+            background = bg("#0D0D12", "#66EF4444", 20)
             setPadding(dp(18), dp(18), dp(18), dp(14))
         }
         root.addView(TextView(this).apply {
-            text = "🎟️ Invite to Cinema Room $currentRoomCode"
-            setTextColor(Color.WHITE); textSize = 16.5f; setTypeface(null, Typeface.BOLD)
+            text = "⚡ SUMMON AVENGERS • BAY $currentRoomCode"
+            setTextColor(Color.WHITE); textSize = 15.5f; setTypeface(null, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "Send an end-to-end encrypted 1-tap pass to online friends:"
+            text = "Transmit an E2EE 1-tap portal pass to active squad members:"
             setTextColor(Color.parseColor("#A1A1AA")); textSize = 12f; setPadding(0, dp(4), 0, dp(10))
         })
 
@@ -3934,71 +3982,61 @@ class MainActivity : AppCompatActivity() {
 
         if (onlineFriends.isEmpty()) {
             root.addView(TextView(this).apply {
-                text = if (friends.isEmpty()) "No friends added yet. Add friends in the lobby Friends tab to 1-tap invite them!"
-                       else "None of your friends are currently online in CineSync Pro."
+                text = if (friends.isEmpty()) "No Avengers recruited yet. Add friends in the Squad tab for 1-tap summons!"
+                       else "No Avengers are currently online in CineSync."
                 setTextColor(Color.parseColor("#71717A")); textSize = 12.5f
-                background = bg("#141418", "#20FFFFFF", 12)
-                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = bg("#14141A", "#22FFFFFF", 12); setPadding(dp(12), dp(12), dp(12), dp(12))
             })
         } else {
             for (f in onlineFriends) {
+                val hero = AvengersTheme.forAvatar(f.avatarEmoji)
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    background = bg("#15151A", "#3834D399", 12)
-                    setPadding(dp(10), dp(9), dp(10), dp(9))
+                    background = bg("#15151C", "#4434D399", 12); setPadding(dp(10), dp(9), dp(10), dp(9))
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 }
-                row.addView(TextView(this).apply { text = "${f.avatarEmoji}  ${f.displayName}"; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                row.addView(TextView(this).apply { text = "${hero.keyEmoji}  ${f.displayName}"; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(null, Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
                 val btn = TextView(this).apply {
-                    text = "Send Pass"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
-                    background = getDrawable(R.drawable.bg_lobby_cta_host)
-                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                    text = "Summon"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                    background = getDrawable(R.drawable.bg_lobby_cta_host); setPadding(dp(12), dp(7), dp(12), dp(7))
                 }
                 btn.setOnClickListener {
-                    val sent = SocialNetworkManager.sendRoomInvite(f, currentRoomCode, currentRoomPassword, movieTitle)
-                    if (sent) {
-                        btn.text = "Sent ✓"
-                        btn.background = bg("#133022", "#34D399", 10)
-                        btn.isEnabled = false
-                    } else {
-                        Toast.makeText(this@MainActivity, "Failed to send invite", Toast.LENGTH_SHORT).show()
-                    }
+                    if (SocialNetworkManager.sendRoomInvite(f, currentRoomCode, currentRoomPassword, movieTitle)) {
+                        btn.text = "Summoned ✓"; btn.background = bg("#133022", "#34D399", 10); btn.isEnabled = false
+                    } else Toast.makeText(this@MainActivity, "Transmission failed", Toast.LENGTH_SHORT).show()
                 }
-                row.addView(btn)
-                root.addView(row)
+                row.addView(btn); root.addView(row)
             }
         }
 
         val shareText = buildString {
-            append("🎬 Join my CineSync Pro Cinema Room!\n")
+            append("⚡ AVENGERS ASSEMBLE — CineSync Screening Bay!\n")
             append("Code: $currentRoomCode\n")
             if (currentRoomPassword.isNotBlank()) append("Password: $currentRoomPassword\n")
-            append("Link: cinesync://room?code=$currentRoomCode&pass=$currentRoomPassword")
+            append("Portal: cinesync://room?code=$currentRoomCode&pass=$currentRoomPassword")
         }
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
         }
         btnRow.addView(TextView(this).apply {
-            text = "📋 Copy Pass"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
-            background = bg("#1A1A20", "#30FFFFFF", 12); setPadding(dp(10), dp(10), dp(10), dp(10))
+            text = "Copy Coordinates"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
+            background = bg("#1A1A22", "#30FFFFFF", 12); setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
                 val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.setPrimaryClip(android.content.ClipData.newPlainText("CineSync Room Pass", shareText))
-                Toast.makeText(this@MainActivity, "Copied Room Pass!", Toast.LENGTH_SHORT).show()
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Avengers Portal Pass", shareText))
+                Toast.makeText(this@MainActivity, "Copied Quantum Coordinates!", Toast.LENGTH_SHORT).show()
             }
         })
         btnRow.addView(TextView(this).apply {
-            text = "↗ Share Link"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#09090B")); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            text = "Share Portal ↗"; gravity = Gravity.CENTER; setTextColor(Color.parseColor("#09090B")); textSize = 12f; setTypeface(null, Typeface.BOLD)
             background = getDrawable(R.drawable.bg_lobby_cta_join); setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) }
             setOnClickListener {
                 dialog.dismiss()
-                val sh = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                }
-                startActivity(android.content.Intent.createChooser(sh, "Share Cinema Invite"))
+                val sh = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, shareText) }
+                startActivity(android.content.Intent.createChooser(sh, "Share Avengers Portal"))
             }
         })
         root.addView(btnRow)
@@ -4015,15 +4053,16 @@ class MainActivity : AppCompatActivity() {
     private fun showIncomingRoomInviteDialog(inv: RoomInvitePayload) {
         if (isFinishing || isDestroyed) return
         if (currentRoomCode.equals(inv.roomCode, ignoreCase = true)) return
-        val movieLine = if (inv.movieTitle.isNotBlank()) "\nNow Playing: ${inv.movieTitle}" else ""
+        val hero = AvengersTheme.forAvatar(inv.fromAvatar)
+        val movieLine = if (inv.movieTitle.isNotBlank()) "\nNow Screening: ${inv.movieTitle}" else ""
         AlertDialog.Builder(this)
-            .setTitle("${inv.fromAvatar}  Cinema Invite from ${inv.fromName}")
-            .setMessage("${inv.fromName} invited you to private E2EE Room ${inv.roomCode}.$movieLine\n\nTap Join Now to enter instantly!")
-            .setPositiveButton("🎬 Join Now") { _, _ ->
+            .setTitle("⚡ AVENGERS SUMMONS • ${inv.fromName}")
+            .setMessage("${hero.keyEmoji} ${inv.fromName} (${hero.heroName}) opened Screening Bay ${inv.roomCode}.$movieLine\n\nTap Assemble Now to jump through the portal!")
+            .setPositiveButton("⚡ Assemble Now") { _, _ ->
                 myDisplayName = SocialStore.getProfile(this).displayName
                 enterRoom(inv.roomCode, inv.roomPassword, host = false)
             }
-            .setNegativeButton("Not Now", null)
+            .setNegativeButton("Stand Down", null)
             .show()
     }
 

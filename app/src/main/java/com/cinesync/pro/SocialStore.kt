@@ -12,7 +12,7 @@ object SocialStore {
     private const val ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private val rng = SecureRandom()
 
-    val AVATAR_CHOICES = listOf("🎬", "🔥", "🕶️", "👾", "🦊", "🐉", "⚡", "👑", "🎧", "🌌")
+    val AVATAR_CHOICES = AvengersTheme.AVATAR_KEYS
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -38,14 +38,14 @@ object SocialStore {
                 .putString("pub_key", pub)
                 .putString("priv_key", priv)
                 .putString("display_name", existingName)
-                .putString("bio", "Ready for movie night")
+                .putString("bio", "Avengers, assemble for movie night.")
                 .putString("avatar", "🎬")
                 .apply()
         }
         return UserProfile(
             friendId = id!!,
             displayName = p.getString("display_name", "CineFan").orEmpty().ifBlank { "CineFan" },
-            bio = p.getString("bio", "Ready for movie night").orEmpty(),
+            bio = p.getString("bio", "Avengers, assemble for movie night.").orEmpty(),
             avatarEmoji = p.getString("avatar", "🎬").orEmpty().ifBlank { "🎬" },
             publicKeyB64 = pub!!,
             privateKeyB64 = priv!!
@@ -78,7 +78,7 @@ object SocialStore {
             put("pub", me.publicKeyB64)
         }.toString()
         val b64 = Base64.encodeToString(json.toByteArray(StandardCharsets.UTF_8), Base64.NO_WRAP)
-        return "Add me on CineSync Pro!\nFriend ID: ${me.friendId}\nCINESYNC-CARD:$b64"
+        return "Join my Avengers Squad on CineSync Pro!\nAgent ID: ${me.friendId}\nCINESYNC-CARD:$b64"
     }
 
     fun parseFriendInput(raw: String): ParsedFriendInput? {
