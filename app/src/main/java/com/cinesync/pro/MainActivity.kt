@@ -3611,8 +3611,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val codeMatch = Regex("(?i)(?:code[:\s]+)?([A-Z0-9]{6})").find(clip)
-            val passMatch = Regex("(?i)pass(?:word)?[:\s]+(\S+)").find(clip)
+            val codeMatch = Regex("""(?i)(?:code[:\s]+)?([A-Z0-9]{6})""").find(clip)
+            val passMatch = Regex("""(?i)pass(?:word)?[:\s]+(\S+)""").find(clip)
             val code = (codeMatch?.groupValues?.getOrNull(1) ?: clip.take(6)).uppercase()
             binding.etRoomCode.setText(code)
             passMatch?.groupValues?.getOrNull(1)?.let { binding.etJoinPassword.setText(it) }
