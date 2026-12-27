@@ -3658,14 +3658,20 @@ class MainActivity : AppCompatActivity() {
             binding.lobbyTabFriends.visibility = if (tab == 1) View.VISIBLE else View.GONE
             binding.lobbyTabProfile.visibility = if (tab == 2) View.VISIBLE else View.GONE
 
+            val activeTint = android.content.res.ColorStateList.valueOf(Color.parseColor("#FF7A18"))
+            val idleTint = android.content.res.ColorStateList.valueOf(Color.parseColor("#71717A"))
+
             binding.navTabTheatre.background = if (tab == 0) getDrawable(R.drawable.bg_nav_item_active) else null
             binding.navTabTheatre.setTextColor(Color.parseColor(if (tab == 0) "#FAFAFA" else "#71717A"))
+            binding.navTabTheatre.compoundDrawableTintList = if (tab == 0) activeTint else idleTint
 
             binding.navTabFriends.background = if (tab == 1) getDrawable(R.drawable.bg_nav_item_active) else null
             binding.tvNavFriendsLabel.setTextColor(Color.parseColor(if (tab == 1) "#FAFAFA" else "#71717A"))
+            binding.tvNavFriendsLabel.compoundDrawableTintList = if (tab == 1) activeTint else idleTint
 
             binding.navTabProfile.background = if (tab == 2) getDrawable(R.drawable.bg_nav_item_active) else null
             binding.navTabProfile.setTextColor(Color.parseColor(if (tab == 2) "#FAFAFA" else "#71717A"))
+            binding.navTabProfile.compoundDrawableTintList = if (tab == 2) activeTint else idleTint
 
             if (tab == 1 || tab == 2) refreshSocialTabs()
         }
@@ -3692,7 +3698,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnSendFriendReq.text = "Encrypting & Sending..."
             binding.btnSendFriendReq.isEnabled = false
             SocialNetworkManager.sendFriendRequest(raw) { ok, msg ->
-                binding.btnSendFriendReq.text = "+ Send Encrypted Friend Request"
+                binding.btnSendFriendReq.text = "Send Encrypted Request"
                 binding.btnSendFriendReq.isEnabled = true
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 if (ok) binding.etAddFriendInput.setText("")
@@ -3761,7 +3767,7 @@ class MainActivity : AppCompatActivity() {
             val picked = av == selectedProfileAvatar
             binding.llAvatarPicker.addView(TextView(this).apply {
                 text = av; textSize = 22f; gravity = Gravity.CENTER
-                background = cardBg(if (picked) "#2B170F" else "#121217", if (picked) "#FF6B00" else "#26FFFFFF", 14)
+                background = cardBg(if (picked) "#24140D" else "#111116", if (picked) "#FF7A18" else "#22FFFFFF", 24)
                 layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(8) }
                 setOnClickListener {
                     selectedProfileAvatar = av
@@ -3772,7 +3778,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Connection badge & bottom attention count
-        binding.tvSocialConnStatus.text = if (SocialNetworkManager.isConnected) "● E2EE Ready" else "● Connecting..."
+        binding.tvSocialConnStatus.text = if (SocialNetworkManager.isConnected) "E2EE Ready" else "Connecting..."
         binding.tvSocialConnStatus.setTextColor(Color.parseColor(if (SocialNetworkManager.isConnected) "#34D399" else "#FBBF24"))
 
         val attn = SocialStore.totalAttentionCount(this)
