@@ -190,6 +190,18 @@ class MainActivity : AppCompatActivity() {
     private var latestSyncStatusLabel: String = "Ready"
     private val upNextQueue = mutableListOf<UpNextItem>()
     private val roomMembers = ConcurrentHashMap<String, MemberPresence>()
+    private val typingUsers = ConcurrentHashMap<String, Pair<String, Long>>()
+    private var isCurrentlyTyping: Boolean = false
+    private var lastTypingSentMs: Long = 0L
+    private var typingDotStep: Int = 0
+    private val stopTypingBroadcastTask = Runnable { broadcastTypingState(false) }
+    private val typingAnimTask = object : Runnable {
+        override fun run() {
+            if (!updateTypingIndicatorUI()) return
+            typingDotStep = (typingDotStep + 1) % 3
+            mainHandler.postDelayed(this, 420L)
+        }
+    }
     private var lastResumeSavedAtMs: Long = 0L
     private val presenceTask = object : Runnable {
         override fun run() {
@@ -1072,6 +1084,7 @@ class MainActivity : AppCompatActivity() {
         setupChatSwipeToReply()
         setupExtraFullscreenReactions()
         applyPremiumChatTheme()
+        setupTypingIndicator()
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -1787,6 +1800,7 @@ class MainActivity : AppCompatActivity() {
             onChatReceived = { json ->
                 val msg = ChatMessage.fromJson(json) ?: return@MqttSyncClient
                 runOnUiThread {
+                    if (typingUsers.remove(msg.senderId) != null) updateTypingIndicatorUI()
                     val nearBottom = !binding.rvChat.canScrollVertically(1) || msg.senderId == myUserId || chatAdapter.itemCount < 3
                     chatAdapter.addMessage(msg)
                     if (nearBottom) {
@@ -1850,6 +1864,11 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(guestLocalRetryTask)
         saveCurrentResumeProgress()
         sendLeavePresence()
+        broadcastTypingState(false)
+        typingUsers.clear()
+        mainHandler.removeCallbacks(stopTypingBroadcastTask)
+        mainHandler.removeCallbacks(typingAnimTask)
+        binding.tvTypingIndicator.visibility = View.GONE
         mainHandler.removeCallbacks(presenceTask)
         mainHandler.removeCallbacks(curtainTickTask)
         mainHandler.removeCallbacks(barrierReleaseTask)
@@ -2267,7 +2286,11 @@ class MainActivity : AppCompatActivity() {
                     val uid = o.optString("id")
                     if (uid.isNotBlank()) {
                         roomMembers.remove(uid)
-                        runOnUiThread { refreshRosterBadge() }
+                        typingUsers.remove(uid)
+                        runOnUiThread {
+                            refreshRosterBadge()
+                            updateTypingIndicatorUI()
+                        }
                     }
                 }
                 "VOTE" -> {
@@ -2284,6 +2307,24 @@ class MainActivity : AppCompatActivity() {
                     val uid = o.optString("uid")
                     if (mid.isNotBlank() && emoji.isNotBlank() && uid.isNotBlank()) {
                         runOnUiThread { chatAdapter.toggleReaction(mid, emoji, uid) }
+                    }
+                }
+                "TYPING" -> {
+                    val uid = o.optString("id")
+                    if (uid.isNotBlank() && uid != myUserId) {
+                        val on = o.optBoolean("on", false)
+                        if (on) {
+                            val name = o.optString("name", "Someone").ifBlank { "Someone" }
+                            typingUsers[uid] = name to (System.currentTimeMillis() + 4500L)
+                        } else {
+                            typingUsers.remove(uid)
+                        }
+                        runOnUiThread {
+                            if (updateTypingIndicatorUI()) {
+                                mainHandler.removeCallbacks(typingAnimTask)
+                                mainHandler.postDelayed(typingAnimTask, 420L)
+                            }
+                        }
                     }
                 }
             }
@@ -2503,6 +2544,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setFullscreenMode(enable: Boolean) {
         isFullscreen = enable
+        updateTypingIndicatorUI()
         vlcScreenLocked = false
         binding.btnVlcUnlock.visibility = View.GONE
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -2564,6 +2606,7 @@ class MainActivity : AppCompatActivity() {
             replyToName = reply?.senderName ?: "",
             replyToText = replyPreview
         )
+        broadcastTypingState(false)
         clearPendingReply()
         syncClient?.publishChat(msg.toJson())
     }
@@ -3414,6 +3457,87 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun setupTypingIndicator() {
+        binding.etChatInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val hasText = !s.isNullOrBlank()
+                mainHandler.removeCallbacks(stopTypingBroadcastTask)
+                if (hasText) {
+                    broadcastTypingState(true)
+                    mainHandler.postDelayed(stopTypingBroadcastTask, 3000L)
+                } else {
+                    broadcastTypingState(false)
+                }
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+    }
+
+    private fun broadcastTypingState(typing: Boolean) {
+        if (currentRoomCode.isBlank() || syncClient == null) {
+            isCurrentlyTyping = false
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (typing) {
+            if (isCurrentlyTyping && now - lastTypingSentMs < 2200L) return
+            isCurrentlyTyping = true
+            lastTypingSentMs = now
+        } else {
+            if (!isCurrentlyTyping) return
+            isCurrentlyTyping = false
+        }
+        val j = JSONObject().apply {
+            put("t", "TYPING")
+            put("id", myUserId)
+            put("name", myDisplayName)
+            put("on", typing)
+        }.toString()
+        syncClient?.publishCtrl(j)
+    }
+
+    private fun updateTypingIndicatorUI(): Boolean {
+        val now = System.currentTimeMillis()
+        typingUsers.entries.removeIf { it.value.second <= now }
+        val names = typingUsers.values.map { it.first }.distinct()
+        val d = resources.displayMetrics.density
+
+        if (names.isEmpty() || isFullscreen) {
+            mainHandler.removeCallbacks(typingAnimTask)
+            if (binding.tvTypingIndicator.visibility == View.VISIBLE) {
+                binding.tvTypingIndicator.animate().alpha(0f).setDuration(140L).withEndAction {
+                    binding.tvTypingIndicator.visibility = View.GONE
+                    binding.tvTypingIndicator.alpha = 1f
+                }.start()
+            }
+            binding.rvChat.setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (10 * d).toInt())
+            binding.btnJumpLatestChat.translationY = 0f
+            return false
+        }
+
+        val dots = when (typingDotStep % 3) {
+            0 -> "."
+            1 -> ".."
+            else -> "..."
+        }
+        val label = when (names.size) {
+            1 -> "●  ${names[0]} is typing$dots"
+            2 -> "●  ${names[0]} & ${names[1]} are typing$dots"
+            else -> "●  ${names[0]} +${names.size - 1} are typing$dots"
+        }
+        binding.tvTypingIndicator.text = label
+        if (binding.tvTypingIndicator.visibility != View.VISIBLE) {
+            binding.tvTypingIndicator.alpha = 0f
+            binding.tvTypingIndicator.translationY = 8f * d
+            binding.tvTypingIndicator.visibility = View.VISIBLE
+            binding.tvTypingIndicator.animate().alpha(1f).translationY(0f).setDuration(160L).start()
+        }
+        binding.rvChat.setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (40 * d).toInt())
+        binding.btnJumpLatestChat.translationY = -(34f * d)
+        return true
     }
 
     override fun onDestroy() {

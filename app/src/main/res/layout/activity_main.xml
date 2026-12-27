@@ -1153,6 +1153,27 @@ or pick a local video file to watch."
                     android:focusable="false" />
 
                 <TextView
+                    android:id="@+id/tvTypingIndicator"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|start"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginBottom="8dp"
+                    android:background="@drawable/bg_typing_pill"
+                    android:clickable="false"
+                    android:elevation="5dp"
+                    android:ellipsize="end"
+                    android:focusable="false"
+                    android:maxLines="1"
+                    android:maxWidth="230dp"
+                    android:paddingHorizontal="12dp"
+                    android:paddingVertical="5dp"
+                    android:textColor="#BAE6FD"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/btnJumpLatestChat"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
