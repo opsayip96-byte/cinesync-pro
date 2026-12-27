@@ -40,10 +40,11 @@ class ChatAdapter(
 ) : RecyclerView.Adapter<ChatAdapter.ChatVH>() {
 
     private val items = mutableListOf<ChatMessage>()
-    private val pollVotes = HashMap<String, MutableMap<String, Int>>() // pollMsgId -> (uid -> optIdx)
-    private val reactionsMap = HashMap<String, MutableMap<String, MutableSet<String>>>() // msgId -> (emoji -> uids)
+    private val pollVotes = HashMap<String, MutableMap<String, Int>>()
+    private val reactionsMap = HashMap<String, MutableMap<String, MutableSet<String>>>()
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val namePalette = listOf("#FF9E2C", "#A78BFA", "#F472B6", "#38BDF8", "#34D399", "#FB7185")
+    private val namePalette = listOf("#38BDF8", "#A78BFA", "#F472B6", "#34D399", "#FBBF24", "#FB7185")
+    private val avatarBgPalette = listOf("#1E3A5F", "#3B1D60", "#5B1A43", "#12453B", "#5A3B12", "#5C1B2A")
     private var lastAnimatedIndex = -1
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -110,23 +111,75 @@ class ChatAdapter(
 
     override fun onBindViewHolder(holder: ChatVH, position: Int) {
         val m = items[position]
+        val d = holder.itemView.resources.displayMetrics.density
+        val myUid = myUserIdProvider()
+        val isMine = myUid.isNotBlank() && m.senderId == myUid
 
         if (m.isSystem && m.mediaType == "TEXT") {
-            holder.llUserBubble.visibility = View.GONE
+            holder.llMessageRow.visibility = View.GONE
             holder.llSystemNotice.visibility = View.VISIBLE
             holder.tvSystemNotice.text = m.text
             val isWelcome = m.text.contains("Nanniyunde", ignoreCase = true)
-            holder.tvSystemNotice.setTextColor(Color.parseColor(if (isWelcome) "#6EE7B7" else "#94A3B8"))
+            holder.llSystemNotice.setBackgroundResource(
+                if (isWelcome) R.drawable.bg_chat_notice_welcome else R.drawable.bg_chat_notice_pill
+            )
+            holder.tvSystemNotice.setTextColor(Color.parseColor(if (isWelcome) "#A7F3D0" else "#94A3B8"))
+            holder.itemView.setPadding(0, (3 * d).toInt(), 0, (3 * d).toInt())
         } else {
             holder.llSystemNotice.visibility = View.GONE
-            holder.llUserBubble.visibility = View.VISIBLE
-            holder.tvSender.text = m.senderName
-            holder.tvHostBadge.visibility = if (m.isHost) View.VISIBLE else View.GONE
+            holder.llMessageRow.visibility = View.VISIBLE
+
+            val prev = if (position > 0) items[position - 1] else null
+            val grouped = prev != null && !prev.isSystem && prev.senderId == m.senderId &&
+                (m.timestampMs - prev.timestampMs) in 0L..120_000L
+            val topPad = if (grouped) (1.5f * d).toInt() else (6 * d).toInt()
+            holder.itemView.setPadding(0, topPad, 0, (2 * d).toInt())
+
+            val paletteIdx = abs(m.senderName.hashCode()) % namePalette.size
+            val accentColor = Color.parseColor(namePalette[paletteIdx])
+
+            // Directional layout: self right-aligned, others left-aligned with circular avatar
+            val wrapLp = holder.llBubbleWrapper.layoutParams as LinearLayout.LayoutParams
+            if (isMine) {
+                holder.tvAvatar.visibility = View.GONE
+                holder.llBubbleWrapper.gravity = Gravity.END
+                wrapLp.marginStart = (44 * d).toInt()
+                wrapLp.marginEnd = 0
+                holder.llUserBubble.setBackgroundResource(R.drawable.bg_chat_bubble_mine)
+                holder.llHeaderRow.visibility = View.GONE
+            } else {
+                holder.llBubbleWrapper.gravity = Gravity.START
+                wrapLp.marginStart = 0
+                wrapLp.marginEnd = (32 * d).toInt()
+                holder.llUserBubble.setBackgroundResource(
+                    if (m.isHost) R.drawable.bg_chat_bubble_host else R.drawable.bg_chat_bubble_other
+                )
+                holder.tvAvatar.visibility = if (grouped) View.INVISIBLE else View.VISIBLE
+                if (!grouped) {
+                    val initial = m.senderName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+                    holder.tvAvatar.text = if (m.isHost) "👑" else initial
+                    holder.tvAvatar.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (m.isHost) "#3B2F0F" else avatarBgPalette[paletteIdx]))
+                        setStroke((1.5f * d).toInt(), if (m.isHost) Color.parseColor("#FBBF24") else accentColor)
+                    }
+                }
+                holder.llHeaderRow.visibility = if (grouped) View.GONE else View.VISIBLE
+                holder.tvSender.text = m.senderName
+                holder.tvSender.setTextColor(accentColor)
+                holder.tvHostBadge.visibility = if (m.isHost) View.VISIBLE else View.GONE
+            }
+            holder.llBubbleWrapper.layoutParams = wrapLp
+
+            val wideCard = m.mediaType == "POLL" || m.mediaType == "BOOKMARK" ||
+                m.mediaType == "IMAGE" || m.mediaType == "VIDEO" || m.replyToName.isNotBlank()
+            val bubbleLp = holder.llUserBubble.layoutParams
+            bubbleLp.width = if (wideCard) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            holder.llUserBubble.layoutParams = bubbleLp
+
             holder.tvTime.text = timeFmt.format(Date(m.timestampMs))
-            holder.tvSender.setTextColor(Color.parseColor(namePalette[abs(m.senderName.hashCode()) % namePalette.size]))
             holder.tvBody.setTextColor(Color.parseColor("#F8FAFC"))
 
-            // Quoted reply preview
             if (m.replyToName.isNotBlank()) {
                 holder.llReplyQuote.visibility = View.VISIBLE
                 holder.tvReplyAuthor.text = "↩ ${m.replyToName}"
@@ -160,8 +213,8 @@ class ChatAdapter(
                     holder.voiceBox.visibility = View.VISIBLE
                     val isPlayingThis = position == playingVoiceIndex
                     holder.btnPlayVoice.text = if (isPlayingThis) "⏸" else "▶"
-                    val dur = m.mediaMeta.ifBlank { "Voice note" }
-                    holder.tvVoiceDuration.text = if (isPlayingThis) "$dur • Playing..." else "$dur • Tap to play"
+                    val dur = m.mediaMeta.ifBlank { "Voice" }
+                    holder.tvVoiceDuration.text = if (isPlayingThis) "▂▅▇▃▆▅ $dur • Playing" else "▁▃▅▂▆▄ $dur • Tap"
                     holder.voiceBox.setOnClickListener { onPlayVoiceClick(m, holder.bindingAdapterPosition) }
                 }
                 "IMAGE" -> {
@@ -183,24 +236,25 @@ class ChatAdapter(
                 }
             }
 
-            // Long-press bubble to react or reply
-            holder.llUserBubble.setOnLongClickListener {
-                onMessageLongClick(m)
-                true
-            }
-
+            holder.llUserBubble.setOnLongClickListener { onMessageLongClick(m); true }
             bindReactionChips(holder, m)
         }
 
+        holder.itemView.animate().cancel()
         if (position > lastAnimatedIndex) {
             lastAnimatedIndex = position
             holder.itemView.alpha = 0f
-            holder.itemView.translationY = 18f
-            holder.itemView.animate().alpha(1f).translationY(0f).setDuration(200L)
-                .setInterpolator(DecelerateInterpolator()).start()
+            holder.itemView.translationY = 16f * d
+            holder.itemView.translationX = if (m.isSystem) 0f else if (isMine) 14f * d else -14f * d
+            holder.itemView.animate()
+                .alpha(1f).translationY(0f).translationX(0f)
+                .setDuration(220L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         } else {
             holder.itemView.alpha = 1f
             holder.itemView.translationY = 0f
+            holder.itemView.translationX = 0f
         }
     }
 
@@ -228,9 +282,9 @@ class ChatAdapter(
 
             val rowFrame = FrameLayout(ctx).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#0F172A"))
+                    setColor(Color.parseColor("#CC0F172A"))
                     setStroke((1 * d).toInt(), Color.parseColor(if (isMine) "#38BDF8" else "#334155"))
-                    cornerRadius = 8f * d
+                    cornerRadius = 10f * d
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, (36 * d).toInt()
@@ -238,23 +292,20 @@ class ChatAdapter(
                 setOnClickListener { onPollVoteClick(m, idx) }
             }
 
-            // Proportional fill bar
             val fillRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             }
-            val filled = View(ctx).apply {
+            fillRow.addView(View(ctx).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isMine) "#4D38BDF8" else "#336366F1"))
-                    cornerRadius = 7f * d
+                    setColor(Color.parseColor(if (isMine) "#5538BDF8" else "#386366F1"))
+                    cornerRadius = 9f * d
                 }
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, pct.toFloat())
-            }
-            val empty = View(ctx).apply {
+            })
+            fillRow.addView(View(ctx).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, (100 - pct).toFloat())
-            }
-            fillRow.addView(filled)
-            fillRow.addView(empty)
+            })
             rowFrame.addView(fillRow)
 
             val labelRow = LinearLayout(ctx).apply {
@@ -270,7 +321,7 @@ class ChatAdapter(
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             labelRow.addView(TextView(ctx).apply {
-                text = if (totalVotes > 0) "$pct% ($count)" else "Tap to vote"
+                text = if (totalVotes > 0) "$pct% ($count)" else "Vote"
                 setTextColor(Color.parseColor(if (isMine) "#38BDF8" else "#94A3B8"))
                 textSize = 11f
             })
@@ -338,7 +389,11 @@ class ChatAdapter(
     class ChatVH(view: View) : RecyclerView.ViewHolder(view) {
         val llSystemNotice: LinearLayout = view.findViewById(R.id.llSystemNotice)
         val tvSystemNotice: TextView = view.findViewById(R.id.tvSystemNotice)
+        val llMessageRow: LinearLayout = view.findViewById(R.id.llMessageRow)
+        val tvAvatar: TextView = view.findViewById(R.id.tvAvatar)
+        val llBubbleWrapper: LinearLayout = view.findViewById(R.id.llBubbleWrapper)
         val llUserBubble: LinearLayout = view.findViewById(R.id.llUserBubble)
+        val llHeaderRow: LinearLayout = view.findViewById(R.id.llHeaderRow)
         val tvSender: TextView = view.findViewById(R.id.tvSenderName)
         val tvHostBadge: TextView = view.findViewById(R.id.tvHostBadge)
         val tvTime: TextView = view.findViewById(R.id.tvTimestamp)
@@ -360,5 +415,9 @@ class ChatAdapter(
         val videoBox: LinearLayout = view.findViewById(R.id.videoBubbleContainer)
         val tvVideoMeta: TextView = view.findViewById(R.id.tvVideoMeta)
         val llReactionChips: LinearLayout = view.findViewById(R.id.llReactionChips)
+
+        init {
+            ivImage.clipToOutline = true
+        }
     }
 }

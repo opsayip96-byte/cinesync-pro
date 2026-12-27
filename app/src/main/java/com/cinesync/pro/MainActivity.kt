@@ -1071,6 +1071,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnCancelReply.setOnClickListener { clearPendingReply() }
         setupChatSwipeToReply()
         setupExtraFullscreenReactions()
+        applyPremiumChatTheme()
 
         binding.btnLoadMedia.setOnClickListener {
             if (!isHost) {
@@ -1786,8 +1787,14 @@ class MainActivity : AppCompatActivity() {
             onChatReceived = { json ->
                 val msg = ChatMessage.fromJson(json) ?: return@MqttSyncClient
                 runOnUiThread {
+                    val nearBottom = !binding.rvChat.canScrollVertically(1) || msg.senderId == myUserId || chatAdapter.itemCount < 3
                     chatAdapter.addMessage(msg)
-                    binding.rvChat.scrollToPosition(chatAdapter.itemCount - 1)
+                    if (nearBottom) {
+                        binding.rvChat.smoothScrollToPosition(chatAdapter.itemCount - 1)
+                        binding.btnJumpLatestChat.visibility = View.GONE
+                    } else {
+                        binding.btnJumpLatestChat.visibility = View.VISIBLE
+                    }
                     if (msg.isSystem) {
                         if (msg.text.contains("Nanniyunde", ignoreCase = true)) {
                             binding.chatEffectsOverlay.trigger(ChatEffectsOverlay.EffectType.WELCOME)
@@ -3307,15 +3314,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupExtraFullscreenReactions() {
-        val extraEmojis = listOf("🙂", "😭", "😌", "📈", "🙀", "💥", "🤯", "🥹", "😘")
         val d = resources.displayMetrics.density
         val padV = (6 * d).toInt()
 
-        fun styleBar(
-            bar: ViewGroup,
-            existing: List<TextView>,
-            textSp: Float
-        ) {
+        fun makeEmojiView(emoji: String, textSp: Float): TextView = TextView(this).apply {
+            text = emoji
+            textSize = textSp
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            maxLines = 1
+            setPadding(0, padV, 0, padV)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { v ->
+                v.animate().scaleX(1.35f).scaleY(1.35f).setDuration(90L).withEndAction {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(90L).start()
+                }.start()
+                syncClient?.publishReaction(emoji)
+            }
+        }
+
+        fun styleBar(bar: ViewGroup, existing: List<TextView>, textSp: Float) {
             val parent = existing.lastOrNull()?.parent as? LinearLayout ?: return
             bar.layoutParams = bar.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
             parent.layoutParams = parent.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
@@ -3330,37 +3348,72 @@ class MainActivity : AppCompatActivity() {
                 tv.maxLines = 1
             }
 
-            var insertIdx = parent.indexOfChild(existing.last()) + 1
-            for (emoji in extraEmojis) {
-                val tv = TextView(this).apply {
-                    text = emoji
-                    textSize = textSp
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    maxLines = 1
-                    setPadding(0, padV, 0, padV)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener { v ->
-                        v.animate().scaleX(1.35f).scaleY(1.35f).setDuration(90L).withEndAction {
-                            v.animate().scaleX(1f).scaleY(1f).setDuration(90L).start()
-                        }.start()
-                        syncClient?.publishReaction(emoji)
-                    }
-                }
-                parent.addView(tv, insertIdx++)
+            // Exact order: 🔥 😂 😱 📈 😭 🥹 ❤️ 👏 💀
+            var midIdx = parent.indexOfChild(existing[2]) + 1
+            for (emoji in listOf("📈", "😭", "🥹")) {
+                parent.addView(makeEmojiView(emoji, textSp), midIdx++)
             }
+            val endIdx = parent.indexOfChild(existing.last()) + 1
+            parent.addView(makeEmojiView("💀", textSp), endIdx)
         }
 
         styleBar(
             binding.vlcFullscreenEmojiBar,
             listOf(binding.fsReactFire, binding.fsReactLaugh, binding.fsReactShock, binding.fsReactHeart, binding.fsReactClap),
-            17f
+            19f
         )
         styleBar(
             binding.ytFullscreenBar,
             listOf(binding.ytReactFire, binding.ytReactLaugh, binding.ytReactShock, binding.ytReactHeart, binding.ytReactClap),
-            16f
+            18f
         )
+    }
+
+    private fun applyPremiumChatTheme() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        // Floating frosted-glass composer dock
+        binding.chatComposerBar.setBackgroundResource(R.drawable.bg_composer_dock)
+        binding.chatComposerBar.setPadding(dp(7), dp(5), dp(7), dp(5))
+        (binding.chatComposerBar.layoutParams as? ViewGroup.MarginLayoutParams)?.apply {
+            setMargins(dp(10), dp(4), dp(10), dp(8))
+            binding.chatComposerBar.layoutParams = this
+        }
+
+        binding.etChatInput.setBackgroundColor(Color.TRANSPARENT)
+        binding.etChatInput.hint = "Message the cinema room..."
+        binding.etChatInput.setHintTextColor(Color.parseColor("#64748B"))
+        binding.etChatInput.setPadding(dp(8), dp(6), dp(8), dp(6))
+
+        binding.btnAttachMedia.setBackgroundResource(R.drawable.bg_composer_btn_circle)
+        binding.btnAttachMedia.layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+
+        binding.btnVoiceMic.setBackgroundResource(R.drawable.bg_composer_btn_circle)
+        binding.btnVoiceMic.layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(6) }
+
+        binding.btnSendChat.setBackgroundResource(R.drawable.bg_send_btn_pro)
+        binding.btnSendChat.text = "➤"
+        binding.btnSendChat.textSize = 15f
+        binding.btnSendChat.minWidth = 0
+        binding.btnSendChat.minimumWidth = 0
+        binding.btnSendChat.setPadding(0, 0, 0, 0)
+        binding.btnSendChat.layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(6) }
+
+        // Hide unread jump pill automatically when user reaches bottom
+        binding.btnJumpLatestChat.setOnClickListener {
+            if (chatAdapter.itemCount > 0) {
+                binding.rvChat.smoothScrollToPosition(chatAdapter.itemCount - 1)
+            }
+            binding.btnJumpLatestChat.visibility = View.GONE
+        }
+        binding.rvChat.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (!rv.canScrollVertically(1) && binding.btnJumpLatestChat.visibility == View.VISIBLE) {
+                    binding.btnJumpLatestChat.visibility = View.GONE
+                }
+            }
+        })
     }
 
     override fun onDestroy() {

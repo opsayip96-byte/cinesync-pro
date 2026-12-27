@@ -1130,16 +1130,20 @@ or pick a local video file to watch."
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1">
+                android:layout_weight="1"
+                android:background="@drawable/bg_chat_stage_pro">
 
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/rvChat"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:clipToPadding="false"
-                    android:paddingHorizontal="12dp"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="6dp" />
+                    android:fadingEdgeLength="22dp"
+                    android:overScrollMode="never"
+                    android:paddingHorizontal="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="10dp"
+                    android:requiresFadingEdge="vertical" />
 
                 <com.cinesync.pro.ChatEffectsOverlay
                     android:id="@+id/chatEffectsOverlay"
@@ -1147,6 +1151,22 @@ or pick a local video file to watch."
                     android:layout_height="match_parent"
                     android:clickable="false"
                     android:focusable="false" />
+
+                <TextView
+                    android:id="@+id/btnJumpLatestChat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_jump_latest_pill"
+                    android:elevation="6dp"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="6dp"
+                    android:text="↓ New messages"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </FrameLayout>
 
             <!-- Swipe-to-Reply Preview Bar -->
