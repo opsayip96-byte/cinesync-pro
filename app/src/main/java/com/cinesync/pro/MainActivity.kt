@@ -830,7 +830,7 @@ class MainActivity : AppCompatActivity() {
         }
         val subtitle = TextView(this).apply {
             text = "AES-256-GCM active • Tap any button below to copy or share"
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#71717A"))
             textSize = 12f
             setPadding(0, dp(4), 0, dp(14))
         }
@@ -852,7 +852,7 @@ class MainActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     addView(TextView(this@MainActivity).apply {
                         text = label.uppercase()
-                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextColor(Color.parseColor("#71717A"))
                         textSize = 10f
                         setTypeface(null, Typeface.BOLD)
                     })
@@ -3384,14 +3384,22 @@ class MainActivity : AppCompatActivity() {
             val parent = existing.lastOrNull()?.parent as? LinearLayout ?: return
             if (centerPill) {
                 bar.setBackgroundResource(R.drawable.bg_fs_emoji_pill)
-                bar.setPadding(dp(10), dp(3), dp(10), dp(3))
+                bar.setPadding(dp(8), dp(2), dp(8), dp(2))
                 bar.layoutParams = (bar.layoutParams ?: LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 )).apply {
                     width = ViewGroup.LayoutParams.WRAP_CONTENT
                     when (this) {
-                        is LinearLayout.LayoutParams -> gravity = Gravity.CENTER_HORIZONTAL
-                        is FrameLayout.LayoutParams -> gravity = Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM
+                        is LinearLayout.LayoutParams -> {
+                            gravity = Gravity.END
+                            marginEnd = dp(8)
+                            bottomMargin = dp(4)
+                        }
+                        is FrameLayout.LayoutParams -> {
+                            gravity = Gravity.END or Gravity.BOTTOM
+                            marginEnd = dp(8)
+                            bottomMargin = dp(4)
+                        }
                     }
                 }
                 if (parent !== bar) {
@@ -3424,7 +3432,7 @@ class MainActivity : AppCompatActivity() {
         styleCompactBar(
             binding.vlcFullscreenEmojiBar,
             listOf(binding.fsReactFire, binding.fsReactLaugh, binding.fsReactShock, binding.fsReactHeart, binding.fsReactClap),
-            textSp = 18.5f, padH = dp(9), padV = dp(5), centerPill = true
+            textSp = 17.5f, padH = dp(7), padV = dp(5), centerPill = true
         )
         styleCompactBar(
             binding.ytFullscreenBar,
@@ -3596,6 +3604,20 @@ class MainActivity : AppCompatActivity() {
         }
         binding.tabLobbyHost.setOnClickListener { selectMode(true) }
         binding.tabLobbyJoin.setOnClickListener { selectMode(false) }
+        binding.btnPasteRoomCode.setOnClickListener {
+            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty().trim()
+            if (clip.isEmpty()) {
+                Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val codeMatch = Regex("(?i)(?:code[:\s]+)?([A-Z0-9]{6})").find(clip)
+            val passMatch = Regex("(?i)pass(?:word)?[:\s]+(\S+)").find(clip)
+            val code = (codeMatch?.groupValues?.getOrNull(1) ?: clip.take(6)).uppercase()
+            binding.etRoomCode.setText(code)
+            passMatch?.groupValues?.getOrNull(1)?.let { binding.etJoinPassword.setText(it) }
+            Toast.makeText(this, "Pasted Room $code", Toast.LENGTH_SHORT).show()
+        }
 
         // Smooth hero entrance
         binding.lobbyHeroBlock.alpha = 0f
