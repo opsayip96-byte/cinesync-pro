@@ -241,21 +241,9 @@ class ChatAdapter(
         }
 
         holder.itemView.animate().cancel()
-        if (position > lastAnimatedIndex) {
-            lastAnimatedIndex = position
-            holder.itemView.alpha = 0f
-            holder.itemView.translationY = 16f * d
-            holder.itemView.translationX = if (m.isSystem) 0f else if (isMine) 14f * d else -14f * d
-            holder.itemView.animate()
-                .alpha(1f).translationY(0f).translationX(0f)
-                .setDuration(220L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
-        } else {
-            holder.itemView.alpha = 1f
-            holder.itemView.translationY = 0f
-            holder.itemView.translationX = 0f
-        }
+        holder.itemView.alpha = 1f
+        holder.itemView.translationY = 0f
+        holder.itemView.translationX = 0f
     }
 
     private fun bindPoll(holder: ChatVH, m: ChatMessage) {

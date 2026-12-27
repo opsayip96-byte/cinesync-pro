@@ -1804,7 +1804,7 @@ class MainActivity : AppCompatActivity() {
                     val nearBottom = !binding.rvChat.canScrollVertically(1) || msg.senderId == myUserId || chatAdapter.itemCount < 3
                     chatAdapter.addMessage(msg)
                     if (nearBottom) {
-                        binding.rvChat.smoothScrollToPosition(chatAdapter.itemCount - 1)
+                        binding.rvChat.post { if (chatAdapter.itemCount > 0) binding.rvChat.smoothScrollToPosition(chatAdapter.itemCount - 1) }
                         binding.btnJumpLatestChat.visibility = View.GONE
                     } else {
                         binding.btnJumpLatestChat.visibility = View.VISIBLE
