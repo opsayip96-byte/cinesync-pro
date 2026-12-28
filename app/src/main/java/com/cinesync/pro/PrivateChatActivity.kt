@@ -1,6 +1,7 @@
 package com.cinesync.pro
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.text.SimpleDateFormat
@@ -32,8 +36,12 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
     private lateinit var rv: RecyclerView
     private lateinit var etInput: EditText
     private lateinit var tvName: TextView
+    private lateinit var tvHeroTag: TextView
     private lateinit var tvAvatar: TextView
     private lateinit var tvStatus: TextView
+    private lateinit var viewAccentLine: View
+    private lateinit var composerDock: LinearLayout
+    private lateinit var btnSend: TextView
     private lateinit var adapter: DmAdapter
 
     private val handler = Handler(Looper.getMainLooper())
@@ -52,28 +60,62 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_private_chat)
 
+        // Edge-to-edge pitch-black system bars + exact clearance above 3-button nav bar & keyboard
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.BLACK
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.BLACK
+        val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+        ctrl.isAppearanceLightStatusBars = false
+        ctrl.isAppearanceLightNavigationBars = false
+
+        val rootView = findViewById<View>(R.id.dmRootContainer)
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(sys.left, sys.top, sys.right, maxOf(sys.bottom, ime.bottom))
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootView)
+
         peerId = intent.getStringExtra(EXTRA_FRIEND_ID).orEmpty().uppercase()
-        if (peerId.isBlank() || SocialStore.getFriend(this, peerId) == null) {
+        val peerInit = SocialStore.getFriend(this, peerId)
+        if (peerId.isBlank() || peerInit == null) {
             finish()
             return
         }
-        myId = SocialStore.getProfile(this).friendId
+        val me = SocialStore.getProfile(this)
+        myId = me.friendId
+        val myHero = AvengersTheme.forAvatar(me.avatarEmoji)
+        val peerHero = AvengersTheme.forAvatar(peerInit.avatarEmoji)
 
         tvName = findViewById(R.id.tvDmPeerName)
+        tvHeroTag = findViewById(R.id.tvDmPeerHeroTag)
         tvAvatar = findViewById(R.id.tvDmAvatar)
         tvStatus = findViewById(R.id.tvDmPeerStatus)
+        viewAccentLine = findViewById(R.id.viewDmAccentLine)
+        composerDock = findViewById(R.id.llDmComposerDock)
+        btnSend = findViewById(R.id.btnDmSend)
         rv = findViewById(R.id.rvPrivateChat)
         etInput = findViewById(R.id.etDmInput)
+
+        applyPitchBlackAvengersChrome(myHero)
 
         findViewById<View>(R.id.btnDmBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnDmVerifyE2ee).setOnClickListener { showSafetyDialog() }
 
-        adapter = DmAdapter(myId)
+        adapter = DmAdapter(myId, myHero.primaryColor, peerHero.primaryColor)
         val lm = LinearLayoutManager(this).apply { stackFromEnd = true }
         rv.layoutManager = lm
         rv.adapter = adapter
+        rv.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+            if (bottom < oldBottom && adapter.itemCount > 0) {
+                rv.post { rv.scrollToPosition(adapter.itemCount - 1) }
+            }
+        }
 
-        findViewById<View>(R.id.btnDmSend).setOnClickListener { sendCurrentMessage() }
+        btnSend.setOnClickListener { sendCurrentMessage() }
         etInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -95,6 +137,26 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
 
         reloadMessages()
         refreshHeader()
+    }
+
+    private fun applyPitchBlackAvengersChrome(hero: AvengerHero) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val p = hero.primaryColor
+        val s = hero.secondaryColor
+
+        viewAccentLine.setBackgroundColor(Color.argb(115, Color.red(p), Color.green(p), Color.blue(p)))
+        composerDock.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#09090C"))
+            setStroke((1.2f * d).toInt().coerceAtLeast(1), Color.argb(135, Color.red(p), Color.green(p), Color.blue(p)))
+            cornerRadius = dp(26).toFloat()
+        }
+        btnSend.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(p, s)
+        ).apply {
+            shape = GradientDrawable.OVAL
+        }
     }
 
     override fun onStart() {
@@ -137,12 +199,15 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
 
     private fun refreshHeader() {
         val f = SocialStore.getFriend(this, peerId) ?: return
-        tvName.text = f.displayName
         val hero = AvengersTheme.forAvatar(f.avatarEmoji)
+        tvName.text = f.displayName
+        tvHeroTag.text = hero.heroName.uppercase()
+        tvHeroTag.setTextColor(hero.secondaryColor)
         AvatarPhotoHelper.bindAvatarView(tvAvatar, hero.keyEmoji, f.avatarPhotoB64, hero.primaryColor)
+
         if (peerIsTyping) {
-            tvStatus.text = "● typing..."
-            tvStatus.setTextColor(Color.parseColor("#FF8C38"))
+            tvStatus.text = "● transmitting comms..."
+            tvStatus.setTextColor(hero.secondaryColor)
             return
         }
         val pres = SocialNetworkManager.getPresence(peerId)
@@ -168,7 +233,7 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         val key = SocialCrypto.derivePairKey(me.privateKeyB64, f.publicKeyB64, me.friendId, f.friendId)
         val fp = SocialCrypto.safetyFingerprint(key)
         AlertDialog.Builder(this)
-            .setTitle("🔒 End-to-End Encrypted")
+            .setTitle("🔒 J.A.R.V.I.S. End-to-End Encrypted")
             .setMessage("Messages with ${f.displayName} are encrypted on-device with ECDH P-256 + AES-256-GCM.\n\nShared Safety Fingerprint:\n$fp\n\nBoth devices display the exact same code.")
             .setPositiveButton("Verified", null)
             .show()
@@ -195,7 +260,11 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         }
     }
 
-    private class DmAdapter(private val myId: String) : RecyclerView.Adapter<DmAdapter.VH>() {
+    private class DmAdapter(
+        private val myId: String,
+        private val myAccent: Int,
+        private val peerAccent: Int
+    ) : RecyclerView.Adapter<DmAdapter.VH>() {
         private val list = mutableListOf<DirectMessage>()
         private val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
@@ -224,10 +293,10 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
             val tvBody = TextView(parent.context).apply {
                 setTextColor(Color.parseColor("#FAFAFA"))
                 textSize = 14.5f
-                maxWidth = (parent.resources.displayMetrics.widthPixels * 0.76).toInt()
+                maxWidth = (parent.resources.displayMetrics.widthPixels * 0.78).toInt()
             }
             val tvTime = TextView(parent.context).apply {
-                setTextColor(Color.parseColor("#88E4E4E7"))
+                setTextColor(Color.parseColor("#88A1A1AA"))
                 textSize = 9.5f
                 gravity = Gravity.END
                 setPadding(0, dp(3), 0, 0)
@@ -241,8 +310,21 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         override fun onBindViewHolder(h: VH, pos: Int) {
             val m = list[pos]
             val mine = m.senderId.equals(myId, ignoreCase = true)
+            val d = h.itemView.resources.displayMetrics.density
+            val r = 18f * d
+            val tail = 4f * d
             h.row.gravity = if (mine) Gravity.END else Gravity.START
-            h.bubble.setBackgroundResource(if (mine) R.drawable.bg_dm_mine else R.drawable.bg_dm_peer)
+            h.bubble.background = GradientDrawable().apply {
+                if (mine) {
+                    setColor(Color.argb(235, 16 + Color.red(myAccent) / 14, 12 + Color.green(myAccent) / 14, 14 + Color.blue(myAccent) / 14))
+                    setStroke((1.15f * d).toInt().coerceAtLeast(1), Color.argb(175, Color.red(myAccent), Color.green(myAccent), Color.blue(myAccent)))
+                    cornerRadii = floatArrayOf(r, r, r, r, tail, tail, r, r)
+                } else {
+                    setColor(Color.parseColor("#EB0B0B10"))
+                    setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(95, Color.red(peerAccent), Color.green(peerAccent), Color.blue(peerAccent)))
+                    cornerRadii = floatArrayOf(r, r, r, r, r, r, tail, tail)
+                }
+            }
             h.tvBody.text = m.text
             h.tvTime.text = fmt.format(Date(m.timestampMs))
         }

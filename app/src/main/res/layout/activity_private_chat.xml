@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dmRootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_lobby_canvas"
+    android:background="#000000"
     android:orientation="vertical">
 
-    <!-- Top Private E2EE Chat Header -->
+    <!-- Pitch-Black Stark Comms Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="64dp"
-        android:background="#E609090D"
+        android:background="#000000"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp">
@@ -27,13 +28,13 @@
 
         <TextView
             android:id="@+id/tvDmAvatar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:layout_marginStart="10dp"
-            android:background="@drawable/bg_lobby_avatar"
+            android:background="@drawable/bg_avatar_medallion"
             android:gravity="center"
-            android:text="🎬"
-            android:textSize="18sp" />
+            android:text="🦾"
+            android:textSize="19sp" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -42,24 +43,42 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/tvDmPeerName"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="Friend"
-                android:textColor="#FAFAFA"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvDmPeerName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Agent"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDmPeerHeroTag"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:letterSpacing="0.08"
+                    android:text="IRON MAN"
+                    android:textColor="#F59E0B"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvDmPeerStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="○ Offline"
-                android:textColor="#A1A1AA"
-                android:textSize="11.5sp" />
+                android:text="○ Off-Grid"
+                android:textColor="#71717A"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <TextView
@@ -67,45 +86,72 @@
             android:layout_width="wrap_content"
             android:layout_height="32dp"
             android:background="@drawable/bg_lobby_chip"
+            android:drawablePadding="5dp"
+            android:drawableStart="@drawable/ic_pro_shield"
             android:gravity="center"
             android:paddingHorizontal="10dp"
-            android:text="🔒 E2EE"
-            android:textColor="#FBBF24"
-            android:textSize="11sp"
+            android:text="E2EE"
+            android:textColor="#34D399"
+            android:textSize="10.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Dynamic Avenger Accent Hairline -->
     <View
+        android:id="@+id/viewDmAccentLine"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#1FFFFFFF" />
+        android:background="#44EF4444" />
 
-    <!-- Encrypted Chat Banner -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="4dp"
-        android:background="@drawable/bg_lobby_chip"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="4dp"
-        android:text="🔒 J.A.R.V.I.S. E2EE • ECDH P-256 + AES-256-GCM"
-        android:textColor="#A1A1AA"
-        android:textSize="10.5sp" />
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvPrivateChat"
+    <!-- Pitch-Black Chat Stage with Subtle Avengers "A" Watermark -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:clipToPadding="false"
-        android:overScrollMode="never"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp" />
+        android:background="#000000">
 
-    <!-- Obsidian-Ember Floating Composer -->
+        <ImageView
+            android:layout_width="210dp"
+            android:layout_height="210dp"
+            android:layout_gravity="center"
+            android:alpha="0.06"
+            android:src="@drawable/ic_avengers_a" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/bg_lobby_chip"
+                android:letterSpacing="0.04"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="4dp"
+                android:text="J.A.R.V.I.S. E2EE  •  ECDH P-256 + AES-256-GCM"
+                android:textColor="#71717A"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvPrivateChat"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:overScrollMode="never"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Pitch-Black Avengers Composer Dock -->
     <LinearLayout
+        android:id="@+id/llDmComposerDock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="10dp"
@@ -128,8 +174,8 @@
             android:maxLines="4"
             android:paddingHorizontal="10dp"
             android:paddingVertical="8dp"
-            android:textColor="#FAFAFA"
-            android:textColorHint="#71717A"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#52525B"
             android:textSize="14.5sp" />
 
         <TextView
