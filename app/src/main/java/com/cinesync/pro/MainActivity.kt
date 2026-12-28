@@ -233,6 +233,8 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
             .show()
     }
+    private var roomMiniDmDialog: RoomMiniDmDialog? = null
+    private var lastAvatarMemberCount: Int = 0
     private var selectedProfileAvatar: String = "🎬" 
     private var isCurrentlyTyping: Boolean = false
     private var lastTypingSentMs: Long = 0L
@@ -1778,6 +1780,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterRoom(code: String, password: String, host: Boolean) {
         SocialNetworkManager.setCinemaStatus("Watching")
+        scheduleRoomAvatarSync()
         currentRoomCode = code
         currentRoomPassword = password
         val crypto = RoomCrypto(code, password)
@@ -2354,6 +2357,14 @@ class MainActivity : AppCompatActivity() {
                     val uid = o.optString("uid")
                     if (mid.isNotBlank() && emoji.isNotBlank() && uid.isNotBlank()) {
                         runOnUiThread { chatAdapter.toggleReaction(mid, emoji, uid) }
+                    }
+                }
+                "AVATAR" -> {
+                    val uid = o.optString("id")
+                    val av = o.optString("av")
+                    val img = o.optString("img")
+                    if (uid.isNotBlank() && uid != myUserId) {
+                        runOnUiThread { chatAdapter.updatePeerAvatar(uid, av, img) }
                     }
                 }
                 "TYPING" -> {
@@ -3167,6 +3178,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshRosterBadge() {
+        if (roomMembers.size > lastAvatarMemberCount) {
+            lastAvatarMemberCount = roomMembers.size
+            mainHandler.postDelayed({ broadcastRoomAvatar() }, 600L)
+        }
         binding.btnRoster.text = "👥 ${roomMembers.size.coerceAtLeast(1)}"
     }
 
@@ -3792,6 +3807,11 @@ class MainActivity : AppCompatActivity() {
         binding.btnShareFriendCard.setOnClickListener(sharePassAction)
         binding.btnQuickShareEmpty.setOnClickListener(sharePassAction)
 
+        binding.btnRoomDmDrawer.setOnClickListener {
+            roomMiniDmDialog?.dismiss()
+            roomMiniDmDialog = RoomMiniDmDialog(this).also { it.show() }
+        }
+
         binding.btnCopyFriendId.setOnClickListener {
             val id = SocialStore.getProfile(this).friendId
             val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -3890,6 +3910,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.tvNavFriendsBadge.visibility = if (attn > 0) View.VISIBLE else View.GONE
         binding.tvNavFriendsBadge.text = if (attn > 9) "9+" else attn.toString()
+        binding.tvRoomDmBadge.visibility = if (attn > 0) View.VISIBLE else View.GONE
+        binding.tvRoomDmBadge.text = if (attn > 9) "9+" else attn.toString()
 
         // Incoming Summons
         binding.llRequestsHeader.visibility = if (reqs.isEmpty()) View.GONE else View.VISIBLE
@@ -4110,7 +4132,26 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun scheduleRoomAvatarSync() {
+        lastAvatarMemberCount = 0
+        mainHandler.postDelayed({ broadcastRoomAvatar() }, 1800L)
+        mainHandler.postDelayed({ broadcastRoomAvatar() }, 4500L)
+    }
+
+    private fun broadcastRoomAvatar() {
+        if (currentRoomCode.isBlank() || syncClient == null) return
+        val me = SocialStore.getProfile(this)
+        val j = JSONObject().apply {
+            put("t", "AVATAR")
+            put("id", myUserId)
+            put("av", me.avatarEmoji)
+            put("img", me.avatarPhotoB64)
+        }.toString()
+        syncClient?.publishCtrl(j)
+    }
+
     override fun onDestroy() {
+        roomMiniDmDialog?.dismiss()
         socialListener?.let { SocialNetworkManager.removeListener(it) }
         if (isFinishing) {
             RoomKeepAliveService.stop(this)

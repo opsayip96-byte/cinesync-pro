@@ -105,7 +105,7 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         findViewById<View>(R.id.btnDmBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnDmVerifyE2ee).setOnClickListener { showSafetyDialog() }
 
-        adapter = DmAdapter(myId, myHero.primaryColor, peerHero.primaryColor)
+        adapter = DmAdapter(this, myId, peerInit)
         val lm = LinearLayoutManager(this).apply { stackFromEnd = true }
         rv.layoutManager = lm
         rv.adapter = adapter
@@ -204,6 +204,7 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
         tvHeroTag.text = hero.heroName.uppercase()
         tvHeroTag.setTextColor(hero.secondaryColor)
         AvatarPhotoHelper.bindAvatarView(tvAvatar, hero.keyEmoji, f.avatarPhotoB64, hero.primaryColor)
+        if (::adapter.isInitialized) adapter.updatePeer(f)
 
         if (peerIsTyping) {
             tvStatus.text = "● transmitting comms..."
@@ -261,29 +262,39 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
     }
 
     private class DmAdapter(
+        private val ctx: android.content.Context,
         private val myId: String,
-        private val myAccent: Int,
-        private val peerAccent: Int
+        initialPeer: FriendRecord
     ) : RecyclerView.Adapter<DmAdapter.VH>() {
         private val list = mutableListOf<DirectMessage>()
         private val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        private var peerHero = AvengersTheme.forAvatar(initialPeer.avatarEmoji)
+        private var peerPhotoB64 = initialPeer.avatarPhotoB64
 
-        fun setItems(items: List<DirectMessage>) {
-            list.clear(); list.addAll(items); notifyDataSetChanged()
+        fun updatePeer(f: FriendRecord) {
+            val h = AvengersTheme.forAvatar(f.avatarEmoji)
+            if (h != peerHero || f.avatarPhotoB64 != peerPhotoB64) {
+                peerHero = h
+                peerPhotoB64 = f.avatarPhotoB64
+                notifyDataSetChanged()
+            }
         }
 
-        fun append(m: DirectMessage) {
-            if (list.any { it.msgId == m.msgId }) return
-            list.add(m); notifyItemInserted(list.size - 1)
-        }
+        fun setItems(items: List<DirectMessage>) { list.clear(); list.addAll(items); notifyDataSetChanged() }
+        fun append(m: DirectMessage) { if (list.none { it.msgId == m.msgId }) { list.add(m); notifyItemInserted(list.size - 1) } }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val d = parent.resources.displayMetrics.density
             fun dp(v: Int) = (v * d).toInt()
             val row = LinearLayout(parent.context).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.BOTTOM
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 setPadding(0, dp(3), 0, dp(3))
+            }
+            val avLeft = TextView(parent.context).apply {
+                textSize = 14f; gravity = Gravity.CENTER; includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(7); bottomMargin = dp(2) }
             }
             val bubble = LinearLayout(parent.context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -293,33 +304,53 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
             val tvBody = TextView(parent.context).apply {
                 setTextColor(Color.parseColor("#FAFAFA"))
                 textSize = 14.5f
-                maxWidth = (parent.resources.displayMetrics.widthPixels * 0.78).toInt()
+                maxWidth = (parent.resources.displayMetrics.widthPixels * 0.70).toInt()
             }
             val tvTime = TextView(parent.context).apply {
                 setTextColor(Color.parseColor("#88A1A1AA"))
-                textSize = 9.5f
-                gravity = Gravity.END
-                setPadding(0, dp(3), 0, 0)
+                textSize = 9.5f; gravity = Gravity.END; setPadding(0, dp(3), 0, 0)
             }
-            bubble.addView(tvBody)
-            bubble.addView(tvTime)
-            row.addView(bubble)
-            return VH(row, bubble, tvBody, tvTime)
+            val avRight = TextView(parent.context).apply {
+                textSize = 14f; gravity = Gravity.CENTER; includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(7); bottomMargin = dp(2) }
+            }
+            bubble.addView(tvBody); bubble.addView(tvTime)
+            row.addView(avLeft); row.addView(bubble); row.addView(avRight)
+            return VH(row, avLeft, avRight, bubble, tvBody, tvTime)
         }
 
         override fun onBindViewHolder(h: VH, pos: Int) {
             val m = list[pos]
+            val prev = if (pos > 0) list[pos - 1] else null
+            val grouped = prev != null && prev.senderId.equals(m.senderId, ignoreCase = true) &&
+                (m.timestampMs - prev.timestampMs) in 0L..120_000L
             val mine = m.senderId.equals(myId, ignoreCase = true)
+            val me = SocialStore.getProfile(ctx)
+            val myHero = AvengersTheme.forAvatar(me.avatarEmoji)
+            val myAccent = myHero.primaryColor
+            val peerAccent = peerHero.primaryColor
             val d = h.itemView.resources.displayMetrics.density
-            val r = 18f * d
-            val tail = 4f * d
-            h.row.gravity = if (mine) Gravity.END else Gravity.START
-            h.bubble.background = GradientDrawable().apply {
-                if (mine) {
+            val r = 18f * d; val tail = 4f * d
+
+            h.row.gravity = (if (mine) Gravity.END else Gravity.START) or Gravity.BOTTOM
+            if (mine) {
+                h.avLeft.visibility = View.GONE
+                h.avRight.visibility = if (grouped) View.INVISIBLE else View.VISIBLE
+                if (!grouped) {
+                    AvatarPhotoHelper.bindAvatarView(h.avRight, myHero.keyEmoji, me.avatarPhotoB64, myAccent)
+                }
+                h.bubble.background = GradientDrawable().apply {
                     setColor(Color.argb(235, 16 + Color.red(myAccent) / 14, 12 + Color.green(myAccent) / 14, 14 + Color.blue(myAccent) / 14))
                     setStroke((1.15f * d).toInt().coerceAtLeast(1), Color.argb(175, Color.red(myAccent), Color.green(myAccent), Color.blue(myAccent)))
                     cornerRadii = floatArrayOf(r, r, r, r, tail, tail, r, r)
-                } else {
+                }
+            } else {
+                h.avRight.visibility = View.GONE
+                h.avLeft.visibility = if (grouped) View.INVISIBLE else View.VISIBLE
+                if (!grouped) {
+                    AvatarPhotoHelper.bindAvatarView(h.avLeft, peerHero.keyEmoji, peerPhotoB64, peerAccent)
+                }
+                h.bubble.background = GradientDrawable().apply {
                     setColor(Color.parseColor("#EB0B0B10"))
                     setStroke((1f * d).toInt().coerceAtLeast(1), Color.argb(95, Color.red(peerAccent), Color.green(peerAccent), Color.blue(peerAccent)))
                     cornerRadii = floatArrayOf(r, r, r, r, r, r, tail, tail)
@@ -331,6 +362,6 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
 
         override fun getItemCount(): Int = list.size
 
-        class VH(val row: LinearLayout, val bubble: LinearLayout, val tvBody: TextView, val tvTime: TextView) : RecyclerView.ViewHolder(row)
+        class VH(val row: LinearLayout, val avLeft: TextView, val avRight: TextView, val bubble: LinearLayout, val tvBody: TextView, val tvTime: TextView) : RecyclerView.ViewHolder(row)
     }
 }

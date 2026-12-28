@@ -40,6 +40,16 @@ class ChatAdapter(
 ) : RecyclerView.Adapter<ChatAdapter.ChatVH>() {
 
     private val items = mutableListOf<ChatMessage>()
+    private val peerAvatars = HashMap<String, Pair<String, String>>()
+
+    fun updatePeerAvatar(senderId: String, heroEmoji: String, photoB64: String) {
+        val prev = peerAvatars[senderId]
+        val next = heroEmoji to photoB64
+        if (prev != next) {
+            peerAvatars[senderId] = next
+            notifyDataSetChanged()
+        }
+    }
     private val pollVotes = HashMap<String, MutableMap<String, Int>>()
     private val reactionsMap = HashMap<String, MutableMap<String, MutableSet<String>>>()
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -138,16 +148,23 @@ class ChatAdapter(
             val paletteIdx = abs(m.senderName.hashCode()) % namePalette.size
             val accentColor = Color.parseColor(namePalette[paletteIdx])
 
-            // Directional layout: self right-aligned, others left-aligned with circular avatar
+            // Directional layout: self right-aligned with profile photo, others left-aligned with synced photo
             val wrapLp = holder.llBubbleWrapper.layoutParams as LinearLayout.LayoutParams
             if (isMine) {
                 holder.tvAvatar.visibility = View.GONE
+                holder.tvMyAvatar.visibility = if (grouped) View.INVISIBLE else View.VISIBLE
+                if (!grouped) {
+                    val me = SocialStore.getProfile(holder.itemView.context)
+                    val myHero = AvengersTheme.forAvatar(me.avatarEmoji)
+                    AvatarPhotoHelper.bindAvatarView(holder.tvMyAvatar, myHero.keyEmoji, me.avatarPhotoB64, myHero.primaryColor)
+                }
                 holder.llBubbleWrapper.gravity = Gravity.END
-                wrapLp.marginStart = (44 * d).toInt()
+                wrapLp.marginStart = (32 * d).toInt()
                 wrapLp.marginEnd = 0
                 holder.llUserBubble.setBackgroundResource(R.drawable.bg_chat_bubble_mine)
                 holder.llHeaderRow.visibility = View.GONE
             } else {
+                holder.tvMyAvatar.visibility = View.GONE
                 holder.llBubbleWrapper.gravity = Gravity.START
                 wrapLp.marginStart = 0
                 wrapLp.marginEnd = (32 * d).toInt()
@@ -156,12 +173,19 @@ class ChatAdapter(
                 )
                 holder.tvAvatar.visibility = if (grouped) View.INVISIBLE else View.VISIBLE
                 if (!grouped) {
-                    val initial = m.senderName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-                    holder.tvAvatar.text = if (m.isHost) "👑" else initial
-                    holder.tvAvatar.background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(Color.parseColor(if (m.isHost) "#3B2F0F" else avatarBgPalette[paletteIdx]))
-                        setStroke((1.5f * d).toInt(), if (m.isHost) Color.parseColor("#FBBF24") else accentColor)
+                    val peerAv = peerAvatars[m.senderId]
+                    if (peerAv != null && (peerAv.second.isNotBlank() || peerAv.first.isNotBlank())) {
+                        val h = AvengersTheme.forAvatar(peerAv.first)
+                        val ringCol = if (m.isHost) Color.parseColor("#FBBF24") else h.primaryColor
+                        AvatarPhotoHelper.bindAvatarView(holder.tvAvatar, h.keyEmoji, peerAv.second, ringCol)
+                    } else {
+                        val initial = m.senderName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+                        holder.tvAvatar.text = if (m.isHost) "👑" else initial
+                        holder.tvAvatar.background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.parseColor(if (m.isHost) "#3B2F0F" else avatarBgPalette[paletteIdx]))
+                            setStroke((1.5f * d).toInt(), if (m.isHost) Color.parseColor("#FBBF24") else accentColor)
+                        }
                     }
                 }
                 holder.llHeaderRow.visibility = if (grouped) View.GONE else View.VISIBLE
@@ -379,6 +403,7 @@ class ChatAdapter(
         val tvSystemNotice: TextView = view.findViewById(R.id.tvSystemNotice)
         val llMessageRow: LinearLayout = view.findViewById(R.id.llMessageRow)
         val tvAvatar: TextView = view.findViewById(R.id.tvAvatar)
+        val tvMyAvatar: TextView = view.findViewById(R.id.tvMyAvatar)
         val llBubbleWrapper: LinearLayout = view.findViewById(R.id.llBubbleWrapper)
         val llUserBubble: LinearLayout = view.findViewById(R.id.llUserBubble)
         val llHeaderRow: LinearLayout = view.findViewById(R.id.llHeaderRow)
