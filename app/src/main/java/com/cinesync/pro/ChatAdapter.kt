@@ -294,7 +294,7 @@ class ChatAdapter(
 
             val rowFrame = FrameLayout(ctx).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#CC0F172A"))
+                    setColor(Color.BLACK)
                     setStroke((1 * d).toInt(), Color.parseColor(if (isMine) "#38BDF8" else "#334155"))
                     cornerRadius = 10f * d
                 }

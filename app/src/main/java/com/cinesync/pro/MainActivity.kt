@@ -1129,6 +1129,7 @@ class MainActivity : AppCompatActivity() {
         setupChatSwipeToReply()
         setupExtraFullscreenReactions()
         applyPremiumChatTheme()
+        applyUltraBlackRoomChat()
         setupTypingIndicator()
         setupPremiumLobby()
         setupSocialSuite()
@@ -3880,7 +3881,15 @@ class MainActivity : AppCompatActivity() {
                     refreshSocialTabs()
                 }
             }
-            tile.addView(TextView(this).apply { text = hero.keyEmoji; textSize = 23f; gravity = Gravity.CENTER })
+            tile.addView(TextView(this).apply {
+                textSize = 22f; gravity = Gravity.CENTER; includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                if (hero.keyEmoji == "👑" && me.avatarPhotoB64.isNotBlank()) {
+                    AvatarPhotoHelper.bindAvatarView(this, hero.keyEmoji, me.avatarPhotoB64, hero.primaryColor)
+                } else {
+                    text = hero.keyEmoji
+                }
+            })
             tile.addView(TextView(this).apply {
                 text = when (hero.heroName) { "Doctor Doom" -> "Doom"; "Captain America" -> "Cap"; "Spider-Man" -> "Spidey"; "Doctor Strange" -> "Strange"; "Black Panther" -> "Panther"; else -> hero.heroName }
                 setTextColor(if (picked) Color.WHITE else Color.parseColor("#A1A1AA"))
@@ -4148,6 +4157,43 @@ class MainActivity : AppCompatActivity() {
             put("img", me.avatarPhotoB64)
         }.toString()
         syncClient?.publishCtrl(j)
+    }
+
+    private fun applyUltraBlackRoomChat() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.BLACK
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = Color.BLACK
+
+        binding.roomContainer.setBackgroundColor(Color.BLACK)
+        binding.rvChat.setBackgroundColor(Color.BLACK)
+
+        var cur: android.view.ViewParent? = binding.rvChat.parent
+        while (cur is ViewGroup) {
+            cur.setBackgroundColor(Color.BLACK)
+            if (cur === binding.roomContainer) break
+            cur = cur.parent
+        }
+        val etParent = binding.etChatInput.parent as? ViewGroup
+        if (etParent != null && etParent !== binding.roomContainer) {
+            etParent.background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                setStroke(dp(1), Color.parseColor("#26FFFFFF"))
+                cornerRadius = dp(26).toFloat()
+            }
+            val dockParent = etParent.parent as? ViewGroup
+            if (dockParent != null && dockParent !== binding.roomContainer) {
+                dockParent.setBackgroundColor(Color.BLACK)
+            }
+        }
+        binding.btnSendChat.backgroundTintList = null
+        binding.btnSendChat.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.BLACK)
+            setStroke((1.2f * d).toInt().coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
+        }
     }
 
     override fun onDestroy() {
