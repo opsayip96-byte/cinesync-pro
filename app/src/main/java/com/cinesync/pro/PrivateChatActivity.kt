@@ -138,7 +138,8 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
     private fun refreshHeader() {
         val f = SocialStore.getFriend(this, peerId) ?: return
         tvName.text = f.displayName
-        tvAvatar.text = f.avatarEmoji
+        val hero = AvengersTheme.forAvatar(f.avatarEmoji)
+        AvatarPhotoHelper.bindAvatarView(tvAvatar, hero.keyEmoji, f.avatarPhotoB64, hero.primaryColor)
         if (peerIsTyping) {
             tvStatus.text = "● typing..."
             tvStatus.setTextColor(Color.parseColor("#FF8C38"))

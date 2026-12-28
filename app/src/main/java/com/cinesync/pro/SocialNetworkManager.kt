@@ -246,6 +246,7 @@ object SocialNetworkManager {
             put("bio", me.bio)
             put("av", me.avatarEmoji)
             put("pub", me.publicKeyB64)
+            put("img", me.avatarPhotoB64)
             put("ts", System.currentTimeMillis())
         }.toString()
         publishAsync(topic, json, retain = true)
@@ -288,7 +289,7 @@ object SocialNetworkManager {
                     put("type", "REQ")
                     put("id", me.friendId); put("name", me.displayName)
                     put("bio", me.bio); put("av", me.avatarEmoji)
-                    put("pub", me.publicKeyB64); put("ts", System.currentTimeMillis())
+                    put("pub", me.publicKeyB64); put("img", me.avatarPhotoB64); put("ts", System.currentTimeMillis())
                 }.toString(),
                 retain = true
             )
@@ -319,7 +320,8 @@ object SocialNetworkManager {
                 displayName = req.fromName,
                 bio = req.fromBio,
                 avatarEmoji = req.fromAvatar,
-                publicKeyB64 = req.fromPublicKeyB64
+                publicKeyB64 = req.fromPublicKeyB64,
+                avatarPhotoB64 = req.fromAvatarPhotoB64
             )
         )
         subscribeFriendTopics(me.friendId, req.fromId)
@@ -333,7 +335,7 @@ object SocialNetworkManager {
                 put("type", "ACCEPT")
                 put("id", me.friendId); put("name", me.displayName)
                 put("bio", me.bio); put("av", me.avatarEmoji)
-                put("pub", me.publicKeyB64); put("ts", System.currentTimeMillis())
+                put("pub", me.publicKeyB64); put("img", me.avatarPhotoB64); put("ts", System.currentTimeMillis())
             }.toString(),
             retain = true
         )
@@ -411,6 +413,7 @@ object SocialNetworkManager {
             put("fromId", me.friendId)
             put("fromName", me.displayName)
             put("fromAv", me.avatarEmoji)
+            put("fromImg", me.avatarPhotoB64)
             put("code", roomCode)
             put("pass", roomPassword)
             put("movie", movieTitle.take(60))
@@ -469,7 +472,7 @@ object SocialNetworkManager {
                                 put("type", "REQ")
                                 put("id", me.friendId); put("name", me.displayName)
                                 put("bio", me.bio); put("av", me.avatarEmoji)
-                                put("pub", me.publicKeyB64); put("ts", System.currentTimeMillis())
+                                put("pub", me.publicKeyB64); put("img", me.avatarPhotoB64); put("ts", System.currentTimeMillis())
                             }.toString(),
                             retain = true
                         )
@@ -486,7 +489,8 @@ object SocialNetworkManager {
                                 displayName = o.optString("name", existing.displayName),
                                 bio = o.optString("bio", existing.bio),
                                 avatarEmoji = o.optString("av", existing.avatarEmoji),
-                                publicKeyB64 = pub
+                                publicKeyB64 = pub,
+                                avatarPhotoB64 = if (o.has("img")) o.optString("img", "") else existing.avatarPhotoB64
                             )
                         )
                         notifyUiUpdated()
@@ -527,7 +531,8 @@ object SocialNetworkManager {
                                 fromBio = o.optString("bio", ""),
                                 fromAvatar = o.optString("av", "🎬"),
                                 fromPublicKeyB64 = spub,
-                                timestampMs = o.optLong("ts", System.currentTimeMillis())
+                                timestampMs = o.optLong("ts", System.currentTimeMillis()),
+                                fromAvatarPhotoB64 = o.optString("img", "")
                             )
                             if (SocialStore.getFriend(ctx, sid) != null) {
                                 publishAsync("$PREFIX/in/${SocialCrypto.idHash(me.friendId)}/$slot", "", retain = true)
@@ -545,7 +550,8 @@ object SocialNetworkManager {
                                     displayName = o.optString("name", sid),
                                     bio = o.optString("bio", ""),
                                     avatarEmoji = o.optString("av", "🎬"),
-                                    publicKeyB64 = spub
+                                    publicKeyB64 = spub,
+                                    avatarPhotoB64 = o.optString("img", "")
                                 )
                             )
                             subscribeFriendTopics(me.friendId, sid)
@@ -565,7 +571,8 @@ object SocialNetworkManager {
                                 roomCode = code,
                                 roomPassword = o.optString("pass", ""),
                                 movieTitle = o.optString("movie", ""),
-                                timestampMs = o.optLong("ts", System.currentTimeMillis())
+                                timestampMs = o.optLong("ts", System.currentTimeMillis()),
+                                fromAvatarPhotoB64 = o.optString("fromImg", "")
                             )
                             mainHandler.post { listeners.forEach { it.onRoomInvite(inv) } }
                         }

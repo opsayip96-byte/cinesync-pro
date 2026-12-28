@@ -211,6 +211,7 @@
                             </LinearLayout>
 
                             <TextView android:id="@+id/tvProfileAvatarBig" android:layout_width="74dp" android:layout_height="74dp" android:layout_marginTop="12dp" android:background="@drawable/bg_avatar_medallion" android:elevation="8dp" android:gravity="center" android:text="🦾" android:textSize="34sp" />
+                            <TextView android:id="@+id/btnPickAvatarPhoto" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:background="@drawable/bg_lobby_chip" android:paddingHorizontal="12dp" android:paddingVertical="4dp" android:text="Change Photo" android:textColor="#FBBF24" android:textSize="10.5sp" android:textStyle="bold" />
                             <TextView android:id="@+id/tvDossierHeroTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:letterSpacing="0.12" android:text="TONY STARK • MARK LXXXV" android:textColor="#FFFFFF" android:textSize="12.5sp" android:textStyle="bold" />
                             <TextView android:id="@+id/tvDossierQuote" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="&quot;I am Iron Man.&quot;" android:textColor="#A1A1AA" android:textSize="11.5sp" android:textStyle="italic" />
 

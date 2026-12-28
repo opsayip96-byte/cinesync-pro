@@ -192,6 +192,47 @@ class MainActivity : AppCompatActivity() {
     private val roomMembers = ConcurrentHashMap<String, MemberPresence>()
     private val typingUsers = ConcurrentHashMap<String, Pair<String, Long>>()
     private var socialListener: SocialNetworkManager.Listener? = null
+    private val pickAvatarLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        Toast.makeText(this, "Cropping character portrait...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val b64 = AvatarPhotoHelper.encodeUriToB64(this, uri)
+            runOnUiThread {
+                if (b64.isNullOrBlank()) {
+                    Toast.makeText(this, "Could not load that image", Toast.LENGTH_SHORT).show()
+                } else {
+                    SocialStore.updateProfilePhoto(this, b64)
+                    SocialNetworkManager.notifyProfileUpdated()
+                    refreshSocialTabs()
+                    Toast.makeText(this, "Character portrait saved & synced!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun openAvatarPhotoOptions() {
+        val me = SocialStore.getProfile(this)
+        if (me.avatarPhotoB64.isBlank()) {
+            pickAvatarLauncher.launch("image/*")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Avenger Profile Picture")
+            .setItems(arrayOf("Choose New Character Image", "Remove Photo (Use Hero Emblem)")) { _, which ->
+                if (which == 0) {
+                    pickAvatarLauncher.launch("image/*")
+                } else {
+                    SocialStore.updateProfilePhoto(this, "")
+                    SocialNetworkManager.notifyProfileUpdated()
+                    refreshSocialTabs()
+                    Toast.makeText(this, "Switched back to hero emblem", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
     private var selectedProfileAvatar: String = "🎬" 
     private var isCurrentlyTyping: Boolean = false
     private var lastTypingSentMs: Long = 0L
@@ -3651,12 +3692,13 @@ class MainActivity : AppCompatActivity() {
         fun dp(v: Int) = (v * d).toInt()
 
         binding.avengersHudBg.setThemeColors(hero.primaryColor, hero.secondaryColor)
-        binding.tvLobbyAvatar.text = hero.keyEmoji
+        val myPhotoB64 = SocialStore.getProfile(this).avatarPhotoB64
+        AvatarPhotoHelper.bindAvatarView(binding.tvLobbyAvatar, hero.keyEmoji, myPhotoB64, hero.primaryColor)
         binding.tvLobbyHeroRole.text = "${hero.heroName.uppercase()}  •  ${hero.realm}"
         binding.tvLobbyHeroRole.setTextColor(hero.secondaryColor)
         binding.tvHeroTagline.text = "${hero.quote}  —  ${hero.heroName}"
 
-        binding.tvProfileAvatarBig.text = hero.keyEmoji
+        AvatarPhotoHelper.bindAvatarView(binding.tvProfileAvatarBig, hero.keyEmoji, myPhotoB64, hero.primaryColor)
         binding.tvDossierEarthTag.text = "${hero.realm}  •  CLEARANCE 10"
         binding.tvDossierEarthTag.setTextColor(hero.secondaryColor)
         binding.tvDossierHeroTitle.text = hero.codename
@@ -3714,6 +3756,8 @@ class MainActivity : AppCompatActivity() {
         binding.navTabFriends.setOnClickListener { switchLobbyTab(1) }
         binding.navTabProfile.setOnClickListener { switchLobbyTab(2) }
         binding.tvLobbyAvatar.setOnClickListener { switchLobbyTab(2) }
+        binding.tvProfileAvatarBig.setOnClickListener { openAvatarPhotoOptions() }
+        binding.btnPickAvatarPhoto.setOnClickListener { openAvatarPhotoOptions() }
 
         binding.btnPasteFriendInput.setOnClickListener {
             val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -3818,7 +3862,7 @@ class MainActivity : AppCompatActivity() {
             }
             tile.addView(TextView(this).apply { text = hero.keyEmoji; textSize = 23f; gravity = Gravity.CENTER })
             tile.addView(TextView(this).apply {
-                text = hero.heroName.substringBefore(" ")
+                text = when (hero.heroName) { "Doctor Doom" -> "Doom"; "Captain America" -> "Cap"; "Spider-Man" -> "Spidey"; "Doctor Strange" -> "Strange"; "Black Panther" -> "Panther"; else -> hero.heroName }
                 setTextColor(if (picked) Color.WHITE else Color.parseColor("#A1A1AA"))
                 textSize = 10.5f; setTypeface(null, Typeface.BOLD); maxLines = 1
                 setPadding(0, dp(3), 0, 0)
@@ -3859,9 +3903,9 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
             }
             row.addView(TextView(this).apply {
-                text = h.keyEmoji; textSize = 20f; gravity = Gravity.CENTER
-                background = getDrawable(R.drawable.bg_avatar_medallion)
+                textSize = 20f; gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+                AvatarPhotoHelper.bindAvatarView(this, h.keyEmoji, r.fromAvatarPhotoB64, h.primaryColor)
             })
             val info = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -3926,9 +3970,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             row.addView(TextView(this).apply {
-                text = hero.keyEmoji; textSize = 22f; gravity = Gravity.CENTER
-                background = getDrawable(R.drawable.bg_avatar_medallion)
+                textSize = 22f; gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                AvatarPhotoHelper.bindAvatarView(this, hero.keyEmoji, f.avatarPhotoB64, hero.primaryColor)
             })
             val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

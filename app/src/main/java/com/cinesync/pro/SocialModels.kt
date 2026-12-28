@@ -9,7 +9,8 @@ data class UserProfile(
     val bio: String,
     val avatarEmoji: String,
     val publicKeyB64: String,
-    val privateKeyB64: String
+    val privateKeyB64: String,
+    val avatarPhotoB64: String = ""
 )
 
 data class FriendRecord(
@@ -21,7 +22,8 @@ data class FriendRecord(
     val addedAtMs: Long = System.currentTimeMillis(),
     val unreadCount: Int = 0,
     val lastMsgPreview: String = "",
-    val lastMsgTimeMs: Long = 0L
+    val lastMsgTimeMs: Long = 0L,
+    val avatarPhotoB64: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", friendId)
@@ -33,6 +35,7 @@ data class FriendRecord(
         put("unread", unreadCount)
         put("prev", lastMsgPreview)
         put("ltime", lastMsgTimeMs)
+        put("img", avatarPhotoB64)
     }
 
     companion object {
@@ -49,7 +52,8 @@ data class FriendRecord(
                 addedAtMs = o.optLong("added", System.currentTimeMillis()),
                 unreadCount = o.optInt("unread", 0),
                 lastMsgPreview = o.optString("prev", ""),
-                lastMsgTimeMs = o.optLong("ltime", 0L)
+                lastMsgTimeMs = o.optLong("ltime", 0L),
+                avatarPhotoB64 = o.optString("img", "")
             )
         }
     }
@@ -61,7 +65,8 @@ data class FriendRequestRecord(
     val fromBio: String,
     val fromAvatar: String,
     val fromPublicKeyB64: String,
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    val fromAvatarPhotoB64: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", fromId)
@@ -69,6 +74,7 @@ data class FriendRequestRecord(
         put("bio", fromBio)
         put("av", fromAvatar)
         put("pub", fromPublicKeyB64)
+        put("img", fromAvatarPhotoB64)
         put("ts", timestampMs)
     }
 
@@ -83,7 +89,8 @@ data class FriendRequestRecord(
                 fromBio = o.optString("bio", ""),
                 fromAvatar = o.optString("av", "🎬"),
                 fromPublicKeyB64 = pub,
-                timestampMs = o.optLong("ts", System.currentTimeMillis())
+                timestampMs = o.optLong("ts", System.currentTimeMillis()),
+                fromAvatarPhotoB64 = o.optString("img", "")
             )
         }
     }
@@ -136,7 +143,8 @@ data class RoomInvitePayload(
     val roomCode: String,
     val roomPassword: String,
     val movieTitle: String,
-    val timestampMs: Long
+    val timestampMs: Long,
+    val fromAvatarPhotoB64: String = ""
 )
 
 data class ParsedFriendInput(

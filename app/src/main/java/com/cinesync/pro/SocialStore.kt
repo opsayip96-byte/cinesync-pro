@@ -48,7 +48,8 @@ object SocialStore {
             bio = p.getString("bio", "Avengers, assemble for movie night.").orEmpty(),
             avatarEmoji = p.getString("avatar", "🎬").orEmpty().ifBlank { "🎬" },
             publicKeyB64 = pub!!,
-            privateKeyB64 = priv!!
+            privateKeyB64 = priv!!,
+            avatarPhotoB64 = p.getString("avatar_photo", "").orEmpty()
         )
     }
 
@@ -65,6 +66,12 @@ object SocialStore {
         ctx.applicationContext
             .getSharedPreferences("cinesync_prefs", Context.MODE_PRIVATE)
             .edit().putString("display_name", cleanName).apply()
+        return getProfile(ctx)
+    }
+
+    @Synchronized
+    fun updateProfilePhoto(ctx: Context, photoB64: String): UserProfile {
+        prefs(ctx).edit().putString("avatar_photo", photoB64).apply()
         return getProfile(ctx)
     }
 
