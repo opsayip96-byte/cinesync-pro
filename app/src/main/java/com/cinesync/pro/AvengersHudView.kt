@@ -190,9 +190,7 @@ class AvengersHudView @JvmOverloads constructor(
         if (w <= 0f || h <= 0f) return
 
         // Deep cosmic obsidian base + canopy/root glows
-        canvas.drawColor(Color.parseColor("#030506"))
-        canvas.drawRect(0f, 0f, w, h, canopyGlowPaint)
-        canvas.drawRect(0f, 0f, w, h, rootGlowPaint)
+        canvas.drawColor(Color.BLACK)
 
         val pR = Color.red(primaryColor); val pG = Color.green(primaryColor); val pB = Color.blue(primaryColor)
         val sR = Color.red(secondaryColor); val sG = Color.green(secondaryColor); val sB = Color.blue(secondaryColor)
