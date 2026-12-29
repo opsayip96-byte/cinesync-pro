@@ -1782,6 +1782,7 @@ class MainActivity : AppCompatActivity() {
     private fun enterRoom(code: String, password: String, host: Boolean) {
         SocialNetworkManager.setCinemaStatus("Watching")
         scheduleRoomAvatarSync()
+        applyPremiumRoomChrome(AvengersTheme.forAvatar(SocialStore.getProfile(this).avatarEmoji))
         currentRoomCode = code
         currentRoomPassword = password
         val crypto = RoomCrypto(code, password)
@@ -3750,6 +3751,7 @@ class MainActivity : AppCompatActivity() {
         binding.navTabProfile.background = if (activeLobbyTabIndex == 2) activeBg else null
         binding.navTabProfile.setTextColor(Color.parseColor(if (activeLobbyTabIndex == 2) "#FAFAFA" else "#71717A"))
         binding.navTabProfile.compoundDrawableTintList = if (activeLobbyTabIndex == 2) activeTint else idleTint
+        applyPremiumRoomChrome(hero)
     }
 
     private fun setupSocialSuite() {
@@ -4194,6 +4196,97 @@ class MainActivity : AppCompatActivity() {
             setColor(Color.BLACK)
             setStroke((1.2f * d).toInt().coerceAtLeast(1), Color.parseColor("#4DFFFFFF"))
         }
+    }
+
+    private fun applyPremiumRoomChrome(hero: AvengerHero) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val p = hero.primaryColor
+        val s = hero.secondaryColor
+        val pDark = Color.rgb((Color.red(p) * 0.58f).toInt(), (Color.green(p) * 0.58f).toInt(), (Color.blue(p) * 0.58f).toInt())
+        fun metalBtn(radiusDp: Int = 999) = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pDark, p)).apply {
+            setStroke((1.1f * d).toInt().coerceAtLeast(1), Color.argb(170, Color.red(s), Color.green(s), Color.blue(s)))
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+        fun obsidianPill(strokeHex: String = "#26FFFFFF", fillHex: String = "#09090D", radiusDp: Int = 999) = GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
+            setStroke(dp(1), Color.parseColor(strokeHex))
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+        fun blackOutAncestors(v: View) {
+            var cur: android.view.ViewParent? = v.parent
+            while (cur is ViewGroup) {
+                cur.setBackgroundColor(Color.BLACK)
+                if (cur === binding.roomContainer) break
+                cur = cur.parent
+            }
+        }
+        val hdrBar = binding.btnLeaveRoom.parent as? ViewGroup
+        if (hdrBar != null && hdrBar !== binding.roomContainer) {
+            val base = GradientDrawable().apply { setColor(Color.BLACK) }
+            val line = GradientDrawable().apply { setColor(Color.argb(115, Color.red(p), Color.green(p), Color.blue(p))) }
+            val ld = android.graphics.drawable.LayerDrawable(arrayOf(line, base)).apply { setLayerInset(1, 0, 0, 0, dp(1)) }
+            hdrBar.background = ld
+        }
+        binding.btnLeaveRoom.backgroundTintList = null
+        binding.btnLeaveRoom.background = obsidianPill("#2BFFFFFF", "#0A0A0F")
+        (binding.btnLeaveRoom as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        binding.btnShareInvite.backgroundTintList = null
+        binding.btnShareInvite.background = metalBtn(999)
+        (binding.btnShareInvite as? android.widget.TextView)?.setTextColor(Color.WHITE)
+        binding.btnRoster.backgroundTintList = null
+        binding.btnRoster.background = obsidianPill("#44FBBF24", "#0C0A07")
+        (binding.btnRoster as? android.widget.TextView)?.setTextColor(s)
+        (binding.tvStageStatusTitle as? android.widget.TextView)?.setTextColor(s)
+        blackOutAncestors(binding.btnAudioTracks)
+        binding.btnAudioTracks.backgroundTintList = null
+        binding.btnAudioTracks.background = obsidianPill("#24FFFFFF", "#09090D")
+        (binding.btnAudioTracks as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        blackOutAncestors(binding.btnSubtitleTracks)
+        binding.btnSubtitleTracks.backgroundTintList = null
+        binding.btnSubtitleTracks.background = obsidianPill("#24FFFFFF", "#09090D")
+        (binding.btnSubtitleTracks as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        blackOutAncestors(binding.btnSyncNow)
+        binding.btnSyncNow.backgroundTintList = null
+        binding.btnSyncNow.background = GradientDrawable().apply { setColor(Color.parseColor("#0B0A0D")); setStroke(dp(1), Color.argb(110, Color.red(s), Color.green(s), Color.blue(s))); cornerRadius = dp(999).toFloat() }
+        (binding.btnSyncNow as? android.widget.TextView)?.setTextColor(s)
+        blackOutAncestors(binding.btnVlcAspect)
+        binding.btnVlcAspect.backgroundTintList = null
+        binding.btnVlcAspect.background = obsidianPill("#24FFFFFF", "#09090D")
+        (binding.btnVlcAspect as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        blackOutAncestors(binding.btnFullscreen)
+        binding.btnFullscreen.backgroundTintList = null
+        binding.btnFullscreen.background = GradientDrawable().apply { setColor(Color.parseColor("#0B0A0D")); setStroke(dp(1), Color.argb(110, Color.red(s), Color.green(s), Color.blue(s))); cornerRadius = dp(999).toFloat() }
+        (binding.btnFullscreen as? android.widget.TextView)?.setTextColor(s)
+        blackOutAncestors(binding.btnPickLocalVideo)
+        binding.btnPickLocalVideo.backgroundTintList = null
+        binding.btnPickLocalVideo.background = obsidianPill("#24FFFFFF", "#09090D")
+        (binding.btnPickLocalVideo as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        blackOutAncestors(binding.btnQueue)
+        binding.btnQueue.backgroundTintList = null
+        binding.btnQueue.background = obsidianPill("#24FFFFFF", "#09090D")
+        (binding.btnQueue as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        blackOutAncestors(binding.btnPip)
+        binding.btnPip.backgroundTintList = null
+        binding.btnPip.background = obsidianPill("#24FFFFFF", "#09090D")
+        (binding.btnPip as? android.widget.TextView)?.setTextColor(Color.parseColor("#E4E4E7"))
+        blackOutAncestors(binding.etMediaUrl)
+        binding.etMediaUrl.background = obsidianPill("#26FFFFFF", "#07070A", 14)
+        binding.etMediaUrl.setTextColor(Color.WHITE)
+        binding.etMediaUrl.setHintTextColor(Color.parseColor("#52525B"))
+        binding.btnLoadMedia.backgroundTintList = null
+        binding.btnLoadMedia.background = metalBtn(14)
+        (binding.btnLoadMedia as? android.widget.TextView)?.setTextColor(Color.WHITE)
+        val cDock = binding.etChatInput.parent as? ViewGroup
+        if (cDock != null && cDock !== binding.roomContainer) {
+            cDock.background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                setStroke((1.15f * d).toInt().coerceAtLeast(1), Color.argb(145, Color.red(p), Color.green(p), Color.blue(p)))
+                cornerRadius = dp(26).toFloat()
+            }
+        }
+        binding.btnSendChat.backgroundTintList = null
+        binding.btnSendChat.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(p, s)).apply { shape = GradientDrawable.OVAL }
     }
 
     override fun onDestroy() {

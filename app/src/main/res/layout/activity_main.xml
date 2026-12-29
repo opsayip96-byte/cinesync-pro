@@ -357,7 +357,7 @@
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="7dp"
                 android:text="👥 1"
-                android:textColor="#38BDF8"
+                android:textColor="#FBBF24"
                 android:textSize="12sp"
                 android:textStyle="bold" />
 
@@ -412,7 +412,7 @@
                     android:id="@+id/tvStageStatusTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="naanam ondo ninak"
+                    android:text="naanam ondo ninak" android:letterSpacing="0.08"
                     android:textColor="@color/vlc_orange"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -916,7 +916,7 @@ or pick a local video file to watch."
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="3"
-                    android:textColor="#38BDF8"
+                    android:textColor="#FBBF24"
                     android:textSize="62sp"
                     android:textStyle="bold" />
 
@@ -1066,7 +1066,7 @@ or pick a local video file to watch."
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="6dp"
                         android:text="PiP"
-                        android:textColor="#38BDF8"
+                        android:textColor="#FBBF24"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1229,7 +1229,7 @@ or pick a local video file to watch."
                     android:maxWidth="230dp"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="5dp"
-                    android:textColor="#BAE6FD"
+                    android:textColor="#FBBF24"
                     android:textSize="11.5sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
@@ -1275,7 +1275,7 @@ or pick a local video file to watch."
                         android:id="@+id/tvReplyPreviewAuthor"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textColor="#38BDF8"
+                        android:textColor="#FBBF24"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 

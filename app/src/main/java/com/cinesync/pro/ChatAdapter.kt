@@ -161,7 +161,14 @@ class ChatAdapter(
                 holder.llBubbleWrapper.gravity = Gravity.END
                 wrapLp.marginStart = (32 * d).toInt()
                 wrapLp.marginEnd = 0
-                holder.llUserBubble.setBackgroundResource(R.drawable.bg_chat_bubble_mine)
+                val meProf = SocialStore.getProfile(holder.itemView.context)
+                val myAcc = AvengersTheme.forAvatar(meProf.avatarEmoji).primaryColor
+                val br = 18f * d; val bt = 4f * d
+                holder.llUserBubble.background = GradientDrawable().apply {
+                    setColor(Color.BLACK)
+                    setStroke((1.15f * d).toInt().coerceAtLeast(1), Color.argb(175, Color.red(myAcc), Color.green(myAcc), Color.blue(myAcc)))
+                    cornerRadii = floatArrayOf(br, br, br, br, bt, bt, br, br)
+                }
                 holder.llHeaderRow.visibility = View.GONE
             } else {
                 holder.tvMyAvatar.visibility = View.GONE
