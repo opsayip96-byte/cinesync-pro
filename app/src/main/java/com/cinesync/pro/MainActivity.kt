@@ -235,6 +235,36 @@ class MainActivity : AppCompatActivity() {
     }
     private var roomMiniDmDialog: RoomMiniDmDialog? = null
     private var lastAvatarMemberCount: Int = 0
+    private var pendingResumePosMs: Long = 0L
+    private var pendingResumeDeadlineMs: Long = 0L
+    private var lastVaultSavedPosMs: Long = -1L
+    private val vaultCheckpointRunnable = object : Runnable {
+        override fun run() {
+            if (currentRoomCode.isNotBlank()) {
+                saveCurrentScreeningProgress(force = false)
+                mainHandler.postDelayed(this, 15_000L)
+            }
+        }
+    }
+    private val pendingResumeWatcher = object : Runnable {
+        override fun run() {
+            val target = pendingResumePosMs
+            if (target <= 0L || currentRoomCode.isBlank() || System.currentTimeMillis() > pendingResumeDeadlineMs) {
+                pendingResumePosMs = 0L
+                return
+            }
+            val p = exoPlayer
+            if (p != null && p.playbackState == androidx.media3.common.Player.STATE_READY) {
+                val dur = p.duration
+                val safeTarget = if (dur > 10_000L) target.coerceIn(0L, dur - 5_000L) else target
+                pendingResumePosMs = 0L
+                p.seekTo(safeTarget)
+                Toast.makeText(this@MainActivity, "⚡ Resumed at ${ScreeningVault.formatTime(safeTarget)}", Toast.LENGTH_SHORT).show()
+                return
+            }
+            mainHandler.postDelayed(this, 400L)
+        }
+    }
     private var selectedProfileAvatar: String = "🎬" 
     private var isCurrentlyTyping: Boolean = false
     private var lastTypingSentMs: Long = 0L
@@ -1781,6 +1811,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterRoom(code: String, password: String, host: Boolean) {
         SocialNetworkManager.setCinemaStatus("Watching")
+        startVaultCheckpoints()
         scheduleRoomAvatarSync()
         applyPremiumRoomChrome(AvengersTheme.forAvatar(SocialStore.getProfile(this).avatarEmoji))
         currentRoomCode = code
@@ -1915,7 +1946,9 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(guestLocalRetryTask)
         saveCurrentResumeProgress()
         sendLeavePresence()
+        stopVaultCheckpointsAndSave()
         SocialNetworkManager.setCinemaStatus("Online")
+        refreshContinueScreeningCard()
         broadcastTypingState(false)
         typingUsers.clear()
         mainHandler.removeCallbacks(stopTypingBroadcastTask)
@@ -3752,6 +3785,7 @@ class MainActivity : AppCompatActivity() {
         binding.navTabProfile.setTextColor(Color.parseColor(if (activeLobbyTabIndex == 2) "#FAFAFA" else "#71717A"))
         binding.navTabProfile.compoundDrawableTintList = if (activeLobbyTabIndex == 2) activeTint else idleTint
         applyPremiumRoomChrome(hero)
+        refreshContinueScreeningCard(hero)
     }
 
     private fun setupSocialSuite() {
@@ -3813,6 +3847,12 @@ class MainActivity : AppCompatActivity() {
         binding.btnRoomDmDrawer.setOnClickListener {
             roomMiniDmDialog?.dismiss()
             roomMiniDmDialog = RoomMiniDmDialog(this).also { it.show() }
+        }
+
+        binding.btnContinueScreening.setOnClickListener { resumeFromScreeningVault() }
+        binding.btnDismissVault.setOnClickListener {
+            ScreeningVault.clear(this)
+            refreshContinueScreeningCard()
         }
 
         binding.btnCopyFriendId.setOnClickListener {
@@ -4289,7 +4329,110 @@ class MainActivity : AppCompatActivity() {
         binding.btnSendChat.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(p, s)).apply { shape = GradientDrawable.OVAL }
     }
 
+    private fun startVaultCheckpoints() {
+        lastVaultSavedPosMs = -1L
+        mainHandler.removeCallbacks(vaultCheckpointRunnable)
+        mainHandler.postDelayed(vaultCheckpointRunnable, 15_000L)
+    }
+
+    private fun stopVaultCheckpointsAndSave() {
+        saveCurrentScreeningProgress(force = true)
+        mainHandler.removeCallbacks(vaultCheckpointRunnable)
+        mainHandler.removeCallbacks(pendingResumeWatcher)
+        pendingResumePosMs = 0L
+    }
+
+    private fun saveCurrentScreeningProgress(force: Boolean) {
+        if (currentRoomCode.isBlank()) return
+        val p = exoPlayer ?: return
+        val pos = p.currentPosition
+        val dur = p.duration.coerceAtLeast(0L)
+        if (!force && kotlin.math.abs(pos - lastVaultSavedPosMs) < 4_500L) return
+        val pastedUrl = binding.etMediaUrl.text?.toString().orEmpty().trim()
+        val mediaUri = p.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+        val isHttpUrl = pastedUrl.startsWith("http://", true) || pastedUrl.startsWith("https://", true)
+        val isLocal = !isHttpUrl && (mediaUri.startsWith("content://", true) || mediaUri.startsWith("file://", true) || mediaUri.contains("127.0.0.1") || mediaUri.contains("localhost"))
+        val rawTitle = binding.tvVlcTitle.text?.toString().orEmpty().trim()
+        val cleanTitle = if (rawTitle.equals("naanam ondo ninak", true)) "" else rawTitle
+        if (!isHttpUrl && !isLocal && cleanTitle.isBlank()) return
+        lastVaultSavedPosMs = pos
+        ScreeningVault.save(
+            ctx = this,
+            title = cleanTitle.ifBlank { if (isLocal) "Local Movie File" else "Web Stream" },
+            sourceUrl = if (isHttpUrl) pastedUrl else "",
+            isLocalFile = isLocal,
+            positionMs = pos,
+            durationMs = dur,
+            roomCode = currentRoomCode,
+            roomPassword = currentRoomPassword
+        )
+    }
+
+    private fun refreshContinueScreeningCard(heroOverride: AvengerHero? = null) {
+        val saved = ScreeningVault.load(this)
+        if (saved == null) {
+            binding.cardContinueScreening.visibility = View.GONE
+            return
+        }
+        val hero = heroOverride ?: AvengersTheme.forAvatar(SocialStore.getProfile(this).avatarEmoji)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pCol = hero.primaryColor
+        val sCol = hero.secondaryColor
+        val pDark = Color.rgb((Color.red(pCol) * 0.56f).toInt(), (Color.green(pCol) * 0.56f).toInt(), (Color.blue(pCol) * 0.56f).toInt())
+
+        binding.cardContinueScreening.visibility = View.VISIBLE
+        binding.cardContinueScreening.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#EB060609"))
+            setStroke((1.15f * d).toInt().coerceAtLeast(1), Color.argb(150, Color.red(pCol), Color.green(pCol), Color.blue(pCol)))
+            cornerRadius = dp(20).toFloat()
+        }
+        binding.tvVaultBadge.setTextColor(sCol)
+        binding.tvVaultTitle.text = saved.title
+        val timeText = if (saved.durationMs > 0L) {
+            "${ScreeningVault.formatTime(saved.positionMs)} / ${ScreeningVault.formatTime(saved.durationMs)}"
+        } else {
+            ScreeningVault.formatTime(saved.positionMs)
+        }
+        val srcTag = if (saved.isLocalFile) "LOCAL FILE" else if (saved.sourceUrl.contains("youtu", true)) "YOUTUBE" else if (saved.sourceUrl.contains("drive.google", true)) "GOOGLE DRIVE" else "STREAM"
+        binding.tvVaultMeta.text = "$timeText  •  $srcTag"
+        binding.pbVaultProgress.progress = saved.progressPercent()
+        binding.pbVaultProgress.progressTintList = android.content.res.ColorStateList.valueOf(pCol)
+        binding.btnContinueScreening.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pDark, pCol)).apply {
+            setStroke(dp(1), Color.argb(160, Color.red(sCol), Color.green(sCol), Color.blue(sCol)))
+            cornerRadius = dp(13).toFloat()
+        }
+        binding.btnContinueScreening.text = if (saved.isLocalFile) {
+            "▶  OPEN BAY & PICK FILE (${ScreeningVault.formatTime(saved.positionMs)})  ›"
+        } else {
+            "▶  RESUME AT ${ScreeningVault.formatTime(saved.positionMs)}  ›"
+        }
+    }
+
+    private fun resumeFromScreeningVault() {
+        val saved = ScreeningVault.load(this) ?: return
+        val nameInput = binding.etDisplayName.text?.toString().orEmpty().trim()
+        if (nameInput.isNotBlank()) myDisplayName = nameInput
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val code = saved.roomCode.ifBlank { (1..6).map { chars.random() }.joinToString("") }
+
+        pendingResumePosMs = saved.positionMs
+        pendingResumeDeadlineMs = System.currentTimeMillis() + 60_000L
+
+        enterRoom(code, saved.roomPassword, host = true)
+
+        if (!saved.isLocalFile && saved.sourceUrl.isNotBlank()) {
+            binding.etMediaUrl.setText(saved.sourceUrl)
+            mainHandler.postDelayed({ binding.btnLoadMedia.performClick() }, 900L)
+        } else {
+            Toast.makeText(this, "Pick '${saved.title}' — auto-jumping to ${ScreeningVault.formatTime(saved.positionMs)}", Toast.LENGTH_LONG).show()
+        }
+        mainHandler.removeCallbacks(pendingResumeWatcher)
+        mainHandler.postDelayed(pendingResumeWatcher, 1200L)
+    }
+
     override fun onDestroy() {
+        stopVaultCheckpointsAndSave()
         roomMiniDmDialog?.dismiss()
         socialListener?.let { SocialNetworkManager.removeListener(it) }
         if (isFinishing) {
