@@ -4240,8 +4240,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyPremiumRoomChrome(hero: AvengerHero)
-        applyCleanFullscreenOverlay() {
+    private fun applyPremiumRoomChrome(hero: AvengerHero) {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val p = hero.primaryColor
