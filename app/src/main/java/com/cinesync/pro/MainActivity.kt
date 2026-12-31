@@ -1143,7 +1143,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Enter the Room Password (AES-256 key)", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            enterRoom(code, pass, host = false)
+            startVerifiedPortalJoin(code, pass)
         }
 
         binding.btnLeaveRoom.setOnClickListener { leaveRoom() }
@@ -1837,8 +1837,10 @@ class MainActivity : AppCompatActivity() {
         }
         RoomKeepAliveService.start(this, code, host)
 
-        binding.lobbyContainer.visibility = View.GONE
-        binding.roomContainer.visibility = View.VISIBLE
+        if (!pendingPortalJoin) {
+            binding.lobbyContainer.visibility = View.GONE
+            binding.roomContainer.visibility = View.VISIBLE
+        }
         binding.tvRoomTitle.text = "🔒 $code • ${if (host) "HOST" else "GUEST"}"
         updateSyncPill("Connecting AES-256 E2EE Sync...", "#F59E0B")
         applyHostPermissionUI()
@@ -1850,6 +1852,7 @@ class MainActivity : AppCompatActivity() {
             onConnected = {
                 runOnUiThread {
                     updateSyncPill("🔒 AES-256 E2EE • CONNECTED", "#22C55E")
+                    scheduleVerifiedPortalReveal()
                     addSystemMessage("🔒 Room $code Encrypted • Tap header to copy Code & Password")
                     val joinNotice = ChatMessage(
                         senderId = myUserId,
@@ -1866,6 +1869,10 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { updateSyncPill("Reconnecting ($reason)...", "#F59E0B") }
             },
             onDecryptFailed = {
+                if (pendingPortalJoin) {
+                    lastDecryptWarningMs = System.currentTimeMillis()
+                    runOnUiThread { abortPortalJoin("🔒 Wrong Room Password — portal cannot open!") }
+                }
                 val now = System.currentTimeMillis()
                 if (now - lastDecryptWarningMs > 5000L) {
                     lastDecryptWarningMs = now
@@ -4646,7 +4653,93 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingPortalJoin = false
+    private var savedJoinBtnLabel: CharSequence? = null
+    private val portalRevealRunnable = Runnable {
+        if (pendingPortalJoin) triggerVerifiedPortalReveal()
+    }
+    private val portalTimeoutRunnable = Runnable {
+        if (pendingPortalJoin) {
+            abortPortalJoin("Connection timed out — check internet and retry")
+        }
+    }
+
+    private fun restoreJoinButton() {
+        binding.btnJoinRoom.isEnabled = true
+        val tv = binding.btnJoinRoom as? android.widget.TextView
+        if (tv != null && savedJoinBtnLabel != null) {
+            tv.text = savedJoinBtnLabel
+        }
+    }
+
+    private fun startVerifiedPortalJoin(code: String, pass: String) {
+        if (pendingPortalJoin) return
+        // Dismiss keyboard so the Sling-Ring portal opens cleanly across the full screen
+        currentFocus?.let { focused ->
+            val imm = getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            imm?.hideSoftInputFromWindow(focused.windowToken, 0)
+            focused.clearFocus()
+        }
+        val tv = binding.btnJoinRoom as? android.widget.TextView
+        if (tv != null) {
+            if (savedJoinBtnLabel == null) savedJoinBtnLabel = tv.text
+            tv.text = "VERIFYING PORTAL..."
+        }
+        binding.btnJoinRoom.isEnabled = false
+        pendingPortalJoin = true
+        mainHandler.removeCallbacks(portalRevealRunnable)
+        mainHandler.removeCallbacks(portalTimeoutRunnable)
+        mainHandler.postDelayed(portalTimeoutRunnable, 6500L)
+        enterRoom(code, pass, host = false)
+    }
+
+    private fun scheduleVerifiedPortalReveal() {
+        if (!pendingPortalJoin) return
+        mainHandler.removeCallbacks(portalTimeoutRunnable)
+        mainHandler.removeCallbacks(portalRevealRunnable)
+        // Brief window so any retained host packet with a wrong password triggers onDecryptFailed first
+        mainHandler.postDelayed(portalRevealRunnable, 950L)
+    }
+
+    private fun triggerVerifiedPortalReveal() {
+        if (!pendingPortalJoin) return
+        pendingPortalJoin = false
+        mainHandler.removeCallbacks(portalRevealRunnable)
+        mainHandler.removeCallbacks(portalTimeoutRunnable)
+        restoreJoinButton()
+
+        val hostRoot = findViewById<ViewGroup>(android.R.id.content)
+        if (hostRoot == null) {
+            binding.lobbyContainer.visibility = View.GONE
+            binding.roomContainer.visibility = View.VISIBLE
+            ViewCompat.requestApplyInsets(binding.rootContainer)
+            return
+        }
+        SlingRingPortalView.play(
+            hostRoot = hostRoot,
+            onPortalOpen = {
+                if (currentRoomCode.isNotBlank()) {
+                    binding.lobbyContainer.visibility = View.GONE
+                    binding.roomContainer.visibility = View.VISIBLE
+                    ViewCompat.requestApplyInsets(binding.rootContainer)
+                }
+            }
+        )
+    }
+
+    private fun abortPortalJoin(reason: String) {
+        if (!pendingPortalJoin) return
+        pendingPortalJoin = false
+        mainHandler.removeCallbacks(portalRevealRunnable)
+        mainHandler.removeCallbacks(portalTimeoutRunnable)
+        restoreJoinButton()
+        leaveRoom()
+        Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+    }
+
     override fun onDestroy() {
+        mainHandler.removeCallbacks(portalRevealRunnable)
+        mainHandler.removeCallbacks(portalTimeoutRunnable)
         mainHandler.removeCallbacks(rehideSystemBarsRunnable)
         stopVaultCheckpointsAndSave()
         roomMiniDmDialog?.dismiss()
