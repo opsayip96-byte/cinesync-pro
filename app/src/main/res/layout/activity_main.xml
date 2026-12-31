@@ -46,7 +46,7 @@
                         android:paddingBottom="18dp">
 
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_lobby_chip" android:letterSpacing="0.14" android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:text="●  AVENGERS TOWER  •  HQ" android:textColor="#F59E0B" android:textSize="9.5sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_lobby_chip" android:letterSpacing="0.14" android:paddingHorizontal="12dp" android:paddingVertical="6dp" android:text="●  END OF TIME  •  YGGDRASIL" android:textColor="#34D399" android:textSize="9.5sp" android:textStyle="bold" />
                             <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
                             <TextView android:id="@+id/btnLobbySettings" android:layout_width="40dp" android:layout_height="40dp" android:background="@drawable/bg_lobby_icon_btn" android:gravity="center" android:minWidth="0dp" android:padding="0dp" android:text="⚙" android:textColor="#E4E4E7" android:textSize="17sp" />
                         </LinearLayout>
@@ -55,22 +55,23 @@
                             <FrameLayout android:layout_width="72dp" android:layout_height="72dp" android:background="@drawable/bg_hero_medallion" android:elevation="12dp">
                                 <ImageView android:layout_width="40dp" android:layout_height="40dp" android:layout_gravity="center" android:src="@drawable/ic_avengers_a" />
                             </FrameLayout>
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:letterSpacing="0.06" android:text="CINESYNC AVENGERS" android:textColor="#FFFFFF" android:textSize="23sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="STARK QUANTUM THEATRE  •  MULTIVERSE EDITION" android:textColor="#A1A1AA" android:textSize="10sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:letterSpacing="0.06" android:text="LOKI IS HOLDING OUR TIMELINES"
+                    android:gravity="center" android:textColor="#FFFFFF" android:textSize="18sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="GOD OF STORIES  •  SACRED TIMELINE" android:textColor="#A1A1AA" android:textSize="10sp" android:textStyle="bold" />
                         </LinearLayout>
 
                         <!-- Live Stark Telemetry HUD Strip -->
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="5dp" android:layout_weight="1" android:background="@drawable/bg_avengers_hud_tile" android:gravity="center" android:orientation="vertical" android:paddingVertical="9dp">
                                 <TextView android:id="@+id/tvHqOnlineCount" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0 ONLINE" android:textColor="#34D399" android:textSize="11.5sp" android:textStyle="bold" />
-                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="AVENGERS" android:textColor="#71717A" android:textSize="8.5sp" android:textStyle="bold" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="VARIANTS" android:textColor="#71717A" android:textSize="8.5sp" android:textStyle="bold" />
                             </LinearLayout>
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginHorizontal="3dp" android:layout_weight="1" android:background="@drawable/bg_avengers_hud_tile" android:gravity="center" android:orientation="vertical" android:paddingVertical="9dp">
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="AES-256" android:textColor="#FBBF24" android:textSize="11.5sp" android:textStyle="bold" />
-                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="J.A.R.V.I.S." android:textColor="#71717A" android:textSize="8.5sp" android:textStyle="bold" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="T.V.A. VAULT" android:textColor="#71717A" android:textSize="8.5sp" android:textStyle="bold" />
                             </LinearLayout>
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_weight="1" android:background="@drawable/bg_avengers_hud_tile" android:gravity="center" android:orientation="vertical" android:paddingVertical="9dp">
-                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="BIFROST" android:textColor="#EF4444" android:textSize="11.5sp" android:textStyle="bold" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="YGGDRASIL" android:textColor="#10B981" android:textSize="11.5sp" android:textStyle="bold" />
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:letterSpacing="0.08" android:text="FRAME-LOCK" android:textColor="#71717A" android:textSize="8.5sp" android:textStyle="bold" />
                             </LinearLayout>
                         </LinearLayout>
@@ -79,7 +80,7 @@
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/bg_lobby_card_glass" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="14dp" android:paddingVertical="10dp">
                             <TextView android:id="@+id/tvLobbyAvatar" android:layout_width="44dp" android:layout_height="44dp" android:background="@drawable/bg_avatar_medallion" android:gravity="center" android:text="🦾" android:textSize="20sp" />
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
-                                <TextView android:id="@+id/tvLobbyHeroRole" android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.12" android:text="IRON MAN  •  EARTH-616" android:textColor="#F59E0B" android:textSize="9sp" android:textStyle="bold" />
+                                <TextView android:id="@+id/tvLobbyHeroRole" android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.12" android:text="IRON MAN  •  EARTH-616" android:textColor="#34D399" android:textSize="9sp" android:textStyle="bold" />
                                 <EditText android:id="@+id/etDisplayName" android:layout_width="match_parent" android:layout_height="32dp" android:background="@android:color/transparent" android:hint="Enter Avenger callsign..." android:inputType="textPersonName" android:maxLines="1" android:padding="0dp" android:textColor="#FAFAFA" android:textColorHint="#52525B" android:textSize="15.5sp" android:textStyle="bold" />
                             </LinearLayout>
                         </LinearLayout>
@@ -108,7 +109,7 @@
                                     android:layout_weight="1"
                                     android:letterSpacing="0.14"
                                     android:text="CONTINUE SCREENING"
-                                    android:textColor="#F59E0B"
+                                    android:textColor="#34D399"
                                     android:textSize="9.5sp"
                                     android:textStyle="bold" />
 
@@ -171,16 +172,16 @@
 
                         <!-- Mode Switcher -->
                         <LinearLayout android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="12dp" android:background="@drawable/bg_lobby_tab_track" android:orientation="horizontal" android:padding="4dp">
-                            <TextView android:id="@+id/tabLobbyHost" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_lobby_tab_active" android:gravity="center" android:letterSpacing="0.04" android:text="Assemble Room" android:textColor="#FAFAFA" android:textSize="13sp" android:textStyle="bold" />
-                            <TextView android:id="@+id/tabLobbyJoin" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.04" android:text="Sling Portal" android:textColor="#71717A" android:textSize="13sp" android:textStyle="bold" />
+                            <TextView android:id="@+id/tabLobbyHost" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_lobby_tab_active" android:gravity="center" android:letterSpacing="0.04" android:text="Open Timeline" android:textColor="#FAFAFA" android:textSize="13sp" android:textStyle="bold" />
+                            <TextView android:id="@+id/tabLobbyJoin" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:letterSpacing="0.04" android:text="Time Door" android:textColor="#71717A" android:textSize="13sp" android:textStyle="bold" />
                         </LinearLayout>
 
                         <!-- Host Screening Bay -->
                         <LinearLayout android:id="@+id/cardHostRoom" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:background="@drawable/bg_lobby_card_glass" android:orientation="vertical" android:padding="17dp">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.14" android:text="INITIATE SCREENING PROTOCOL" android:textColor="#EF4444" android:textSize="10sp" android:textStyle="bold" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Open a Stark-encrypted theatre bay &amp; summon online Avengers in 1 tap." android:textColor="#A1A1AA" android:textSize="12sp" />
-                            <EditText android:id="@+id/etCreatePassword" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="12dp" android:background="@drawable/bg_lobby_input_pro" android:drawablePadding="10dp" android:drawableStart="@drawable/ic_pro_lock" android:hint="Vibranium passcode (optional)" android:inputType="textPassword" android:maxLines="1" android:paddingHorizontal="14dp" android:textColor="#FAFAFA" android:textColorHint="#52525B" android:textSize="13.5sp" />
-                            <Button android:id="@+id/btnCreateRoom" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="13dp" android:background="@drawable/bg_lobby_cta_host" android:elevation="6dp" android:gravity="center" android:letterSpacing="0.04" android:text="⚡  ASSEMBLE CINEMA ROOM  ›" android:textColor="#FFFFFF" android:textSize="14.5sp" android:textStyle="bold" android:textAllCaps="false" app:backgroundTint="@null" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.14" android:text="SACRED TIMELINE PROTOCOL" android:textColor="#10B981" android:textSize="10sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Weave a T.V.A.-encrypted screening timeline &amp; summon variants in 1 tap." android:textColor="#A1A1AA" android:textSize="12sp" />
+                            <EditText android:id="@+id/etCreatePassword" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="12dp" android:background="@drawable/bg_lobby_input_pro" android:drawablePadding="10dp" android:drawableStart="@drawable/ic_pro_lock" android:hint="Temporal passcode (optional)" android:inputType="textPassword" android:maxLines="1" android:paddingHorizontal="14dp" android:textColor="#FAFAFA" android:textColorHint="#52525B" android:textSize="13.5sp" />
+                            <Button android:id="@+id/btnCreateRoom" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="13dp" android:background="@drawable/bg_lobby_cta_host" android:elevation="6dp" android:gravity="center" android:letterSpacing="0.04" android:text="⚡  OPEN TIMELINE ROOM  ›" android:textColor="#FFFFFF" android:textSize="14.5sp" android:textStyle="bold" android:textAllCaps="false" app:backgroundTint="@null" />
                         </LinearLayout>
 
                         <!-- Join Portal -->
@@ -236,14 +237,14 @@
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.1" android:text="SQUAD" android:textColor="#71717A" android:textSize="9sp" android:textStyle="bold" />
                             </LinearLayout>
                             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="5dp" android:layout_weight="1" android:background="@drawable/bg_avengers_hud_tile" android:gravity="center" android:orientation="vertical" android:paddingVertical="10dp">
-                                <TextView android:id="@+id/tvSquadAlertStat" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#EF4444" android:textSize="18sp" android:textStyle="bold" />
+                                <TextView android:id="@+id/tvSquadAlertStat" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textColor="#10B981" android:textSize="18sp" android:textStyle="bold" />
                                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.1" android:text="ALERTS" android:textColor="#71717A" android:textSize="9sp" android:textStyle="bold" />
                             </LinearLayout>
                         </LinearLayout>
 
                         <!-- Recruit Avenger Card -->
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:background="@drawable/bg_lobby_card_glass" android:orientation="vertical" android:padding="16dp">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.14" android:text="RECRUIT AVENGER (E2EE)" android:textColor="#EF4444" android:textSize="10sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.14" android:text="RECRUIT AVENGER (E2EE)" android:textColor="#10B981" android:textSize="10sp" android:textStyle="bold" />
                             <LinearLayout android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="10dp" android:background="@drawable/bg_lobby_input_pro" android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="8dp">
                                 <EditText android:id="@+id/etAddFriendInput" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@android:color/transparent" android:drawablePadding="9dp" android:drawableStart="@drawable/ic_pro_key" android:hint="Enter Agent ID (CS-XXXXXX) or Pass" android:maxLines="1" android:textColor="#FAFAFA" android:textColorHint="#52525B" android:textSize="13sp" />
                                 <TextView android:id="@+id/btnPasteFriendInput" android:layout_width="wrap_content" android:layout_height="30dp" android:background="@drawable/bg_lobby_chip" android:gravity="center" android:paddingHorizontal="11dp" android:text="Paste" android:textColor="#FBBF24" android:textSize="11sp" android:textStyle="bold" />
@@ -290,9 +291,9 @@
                         <!-- Dynamic Holographic Clearance Card -->
                         <LinearLayout android:id="@+id/cardDossierPass" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:background="@drawable/bg_lobby_card_join" android:gravity="center_horizontal" android:orientation="vertical" android:padding="18dp">
                             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-                                <TextView android:id="@+id/tvDossierEarthTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.16" android:text="EARTH-616  •  CLEARANCE 10" android:textColor="#F59E0B" android:textSize="9.5sp" android:textStyle="bold" />
+                                <TextView android:id="@+id/tvDossierEarthTag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.16" android:text="EARTH-616  •  CLEARANCE 10" android:textColor="#34D399" android:textSize="9.5sp" android:textStyle="bold" />
                                 <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
-                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_lobby_chip" android:drawablePadding="5dp" android:drawableStart="@drawable/ic_pro_shield" android:gravity="center_vertical" android:paddingHorizontal="9dp" android:paddingVertical="3dp" android:text="J.A.R.V.I.S." android:textColor="#34D399" android:textSize="9.5sp" android:textStyle="bold" />
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/bg_lobby_chip" android:drawablePadding="5dp" android:drawableStart="@drawable/ic_pro_shield" android:gravity="center_vertical" android:paddingHorizontal="9dp" android:paddingVertical="3dp" android:text="T.V.A. VAULT" android:textColor="#34D399" android:textSize="9.5sp" android:textStyle="bold" />
                             </LinearLayout>
 
                             <TextView android:id="@+id/tvProfileAvatarBig" android:layout_width="74dp" android:layout_height="74dp" android:layout_marginTop="12dp" android:background="@drawable/bg_avatar_medallion" android:elevation="8dp" android:gravity="center" android:text="🦾" android:textSize="34sp" />
@@ -310,7 +311,7 @@
 
                         <!-- Choose Your Avenger Character (Re-Themes Whole App!) -->
                         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:background="@drawable/bg_lobby_card_glass" android:orientation="vertical" android:padding="16dp">
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.14" android:text="CHOOSE YOUR AVENGER  (CHANGES APP THEME)" android:textColor="#EF4444" android:textSize="10sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.14" android:text="CHOOSE YOUR AVENGER  (CHANGES APP THEME)" android:textColor="#10B981" android:textSize="10sp" android:textStyle="bold" />
                             <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:scrollbars="none">
                                 <LinearLayout android:id="@+id/llAvatarPicker" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
                             </HorizontalScrollView>
@@ -329,7 +330,7 @@
 
             <!-- Floating Stark Bottom Dock (HQ • Squad • Dossier) -->
             <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginHorizontal="14dp" android:layout_marginTop="4dp" android:layout_marginBottom="10dp" android:background="@drawable/bg_nav_bar_obsidian" android:elevation="10dp" android:gravity="center_vertical" android:orientation="horizontal" android:padding="5dp">
-                <TextView android:id="@+id/navTabTheatre" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_nav_item_active" android:drawablePadding="3dp" android:drawableTint="#EF4444" android:drawableTop="@drawable/ic_pro_theatre" android:gravity="center" android:paddingTop="8dp" android:paddingBottom="6dp" android:text="HQ" android:textColor="#FAFAFA" android:textSize="11sp" android:textStyle="bold" />
+                <TextView android:id="@+id/navTabTheatre" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_nav_item_active" android:drawablePadding="3dp" android:drawableTint="#10B981" android:drawableTop="@drawable/ic_pro_theatre" android:gravity="center" android:paddingTop="8dp" android:paddingBottom="6dp" android:text="HQ" android:textColor="#FAFAFA" android:textSize="11sp" android:textStyle="bold" />
                 <LinearLayout android:id="@+id/navTabFriends" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="horizontal">
                     <TextView android:id="@+id/tvNavFriendsLabel" android:layout_width="wrap_content" android:layout_height="match_parent" android:drawablePadding="3dp" android:drawableTint="#71717A" android:drawableTop="@drawable/ic_pro_friends" android:gravity="center" android:paddingTop="8dp" android:paddingBottom="6dp" android:text="Squad" android:textColor="#71717A" android:textSize="11sp" android:textStyle="bold" />
                     <TextView android:id="@+id/tvNavFriendsBadge" android:layout_width="wrap_content" android:layout_height="17dp" android:layout_gravity="top" android:layout_marginStart="-4dp" android:layout_marginTop="6dp" android:background="@drawable/bg_badge_ember" android:gravity="center" android:minWidth="17dp" android:paddingHorizontal="4dp" android:text="1" android:textColor="#FFFFFF" android:textSize="9.5sp" android:textStyle="bold" android:visibility="gone" />

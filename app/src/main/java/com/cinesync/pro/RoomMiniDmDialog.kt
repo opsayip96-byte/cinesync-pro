@@ -317,7 +317,7 @@ class RoomMiniDmDialog(private val ctx: Context) : SocialNetworkManager.Listener
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#161111")); setStroke(dp(1), Color.parseColor("#77F59E0B")); cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#161111")); setStroke(dp(1), Color.parseColor("#7734D399")); cornerRadius = dp(14).toFloat()
                 }
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) }
@@ -422,7 +422,7 @@ class RoomMiniDmDialog(private val ctx: Context) : SocialNetworkManager.Listener
         private val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         private var peerEmoji = "🦾"
         private var peerPhoto = ""
-        private var peerAccent = Color.parseColor("#EF4444")
+        private var peerAccent = Color.parseColor("#10B981")
 
         fun configurePeer(f: FriendRecord) {
             val h = AvengersTheme.forAvatar(f.avatarEmoji)

@@ -269,7 +269,7 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val tvHeader = TextView(this).apply {
-            text = "AVENGER DOSSIER"
+            text = "LOKI VARIANT DOSSIER"
             setTextColor(sCol)
             textSize = 10f
             letterSpacing = 0.16f

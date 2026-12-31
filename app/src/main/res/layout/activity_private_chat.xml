@@ -67,7 +67,7 @@
                     android:layout_marginStart="6dp"
                     android:letterSpacing="0.08"
                     android:text="IRON MAN"
-                    android:textColor="#F59E0B"
+                    android:textColor="#34D399"
                     android:textSize="9.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -101,7 +101,7 @@
         android:id="@+id/viewDmAccentLine"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#44EF4444" />
+        android:background="#4410B981" />
 
     <!-- Pitch-Black Chat Stage with Subtle Avengers "A" Watermark -->
     <FrameLayout

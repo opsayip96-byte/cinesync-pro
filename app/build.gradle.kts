@@ -11,8 +11,8 @@ android {
         applicationId = "com.cinesync.pro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "7.3.5-AVENGERS"
+        versionCode = 44
+        versionName = "7.3.6-LOKI"
     }
 
     signingConfigs {

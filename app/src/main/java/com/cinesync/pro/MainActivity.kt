@@ -3161,7 +3161,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     })
                     row.addView(TextView(this).apply {
-                        text = "✕"; setTextColor(Color.parseColor("#F87171")); textSize = 14f; setPadding(dp(8), dp(4), dp(8), dp(4))
+                        text = "✕"; setTextColor(Color.parseColor("#10B981")); textSize = 14f; setPadding(dp(8), dp(4), dp(8), dp(4))
                         setOnClickListener { upNextQueue.removeAt(idx); updateQueueBadge(); rebuildList() }
                     })
                     listBox.addView(row)
@@ -3555,7 +3555,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.etChatInput.setBackgroundColor(Color.TRANSPARENT)
-        binding.etChatInput.hint = "Comms to the Avengers bay..."
+        binding.etChatInput.hint = "Whisper across the timeline..."
         binding.etChatInput.setHintTextColor(Color.parseColor("#64748B"))
         binding.etChatInput.setPadding(dp(8), dp(6), dp(8), dp(6))
 

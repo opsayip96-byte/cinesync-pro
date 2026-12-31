@@ -68,13 +68,13 @@ class ChatEffectsOverlay @JvmOverloads constructor(
     private var animating = false
 
     private val fireColors = intArrayOf(
-        Color.parseColor("#FF6B00"), Color.parseColor("#FFD166"),
-        Color.parseColor("#FF2E63"), Color.parseColor("#38BDF8"),
+        Color.parseColor("#10B981"), Color.parseColor("#FFD166"),
+        Color.parseColor("#10B981"), Color.parseColor("#38BDF8"),
         Color.parseColor("#34D399"), Color.parseColor("#C084FC")
     )
     private val heartColors = intArrayOf(
-        Color.parseColor("#FB7185"), Color.parseColor("#F43F5E"),
-        Color.parseColor("#F472B6"), Color.parseColor("#FBBF24")
+        Color.parseColor("#10B981"), Color.parseColor("#10B981"),
+        Color.parseColor("#10B981"), Color.parseColor("#FBBF24")
     )
 
     init {
@@ -192,7 +192,7 @@ class ChatEffectsOverlay @JvmOverloads constructor(
                 vx = (Random.nextFloat() - 0.5f) * 32f * d,
                 vy = -(280f + Random.nextFloat() * 110f) * d,
                 size = 3.5f * d,
-                color = Color.parseColor("#FFE082"),
+                color = Color.parseColor("#34D399"),
                 alpha = 1f, life = 0f, maxLife = 0.42f + Random.nextFloat() * 0.16f,
                 gravity = 120f * d, drag = 0.99f, shape = 4
             )
