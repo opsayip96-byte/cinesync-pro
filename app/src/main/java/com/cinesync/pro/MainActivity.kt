@@ -1814,6 +1814,7 @@ class MainActivity : AppCompatActivity() {
         startVaultCheckpoints()
         scheduleRoomAvatarSync()
         applyPremiumRoomChrome(AvengersTheme.forAvatar(SocialStore.getProfile(this).avatarEmoji))
+        applyCleanFullscreenOverlay()
         currentRoomCode = code
         currentRoomPassword = password
         val crypto = RoomCrypto(code, password)
@@ -3785,6 +3786,7 @@ class MainActivity : AppCompatActivity() {
         binding.navTabProfile.setTextColor(Color.parseColor(if (activeLobbyTabIndex == 2) "#FAFAFA" else "#71717A"))
         binding.navTabProfile.compoundDrawableTintList = if (activeLobbyTabIndex == 2) activeTint else idleTint
         applyPremiumRoomChrome(hero)
+        applyCleanFullscreenOverlay()
         refreshContinueScreeningCard(hero)
     }
 
@@ -4238,7 +4240,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyPremiumRoomChrome(hero: AvengerHero) {
+    private fun applyPremiumRoomChrome(hero: AvengerHero)
+        applyCleanFullscreenOverlay() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val p = hero.primaryColor
@@ -4254,6 +4257,7 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = dp(radiusDp).toFloat()
         }
         fun blackOutAncestors(v: View) {
+            if (isInsideVideoOverlay(v)) return
             var cur: android.view.ViewParent? = v.parent
             while (cur is ViewGroup) {
                 val rName = try { resources.getResourceEntryName(cur.id).lowercase() } catch (_: Exception) { "" }
@@ -4435,6 +4439,127 @@ class MainActivity : AppCompatActivity() {
         }
         mainHandler.removeCallbacks(pendingResumeWatcher)
         mainHandler.postDelayed(pendingResumeWatcher, 1200L)
+    }
+
+    private fun containsPlayerView(v: View): Boolean {
+        if (v.javaClass.simpleName.contains("PlayerView", ignoreCase = true)) return true
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                if (containsPlayerView(v.getChildAt(i))) return true
+            }
+        }
+        return false
+    }
+
+    private fun findVideoOverlayRoot(): ViewGroup? {
+        var cur: View = binding.tvVlcTitle
+        while (true) {
+            val p = cur.parent as? ViewGroup ?: return cur as? ViewGroup
+            if (p === binding.roomContainer || p.javaClass.simpleName.contains("PlayerView", ignoreCase = true)) {
+                return cur as? ViewGroup
+            }
+            for (i in 0 until p.childCount) {
+                val sib = p.getChildAt(i)
+                if (sib !== cur && containsPlayerView(sib)) {
+                    return cur as? ViewGroup
+                }
+            }
+            cur = p
+        }
+    }
+
+    private fun isInsideVideoOverlay(v: View): Boolean {
+        val root = findVideoOverlayRoot() ?: return false
+        var cur: android.view.ViewParent? = v.parent
+        while (cur is View) {
+            if (cur === root) return true
+            cur = cur.parent
+        }
+        return v === root
+    }
+
+    private fun applyCleanFullscreenOverlay() {
+        val overlay = findVideoOverlayRoot() ?: return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        fun containsTarget(root: View, target: View): Boolean {
+            if (root === target) return true
+            if (root is ViewGroup) {
+                for (i in 0 until root.childCount) {
+                    if (containsTarget(root.getChildAt(i), target)) return true
+                }
+            }
+            return false
+        }
+
+        fun containsSeek(v: View): Boolean {
+            if (v is android.widget.SeekBar || v.javaClass.simpleName.contains("TimeBar", ignoreCase = true)) return true
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    if (containsSeek(v.getChildAt(i))) return true
+                }
+            }
+            return false
+        }
+
+        fun isEmojiPill(vg: ViewGroup): Boolean {
+            if (vg.childCount < 5) return false
+            var emojis = 0
+            for (i in 0 until vg.childCount) {
+                val tv = vg.getChildAt(i) as? android.widget.TextView ?: continue
+                if (tv.text.isNotEmpty() && tv.text.length <= 4) emojis++
+            }
+            return emojis >= 4
+        }
+
+        fun clearContainers(vg: ViewGroup) {
+            for (i in 0 until vg.childCount) {
+                val c = vg.getChildAt(i)
+                if (c is ViewGroup) {
+                    if (isEmojiPill(c)) {
+                        c.background = GradientDrawable().apply {
+                            setColor(Color.argb(130, 0, 0, 0))
+                            setStroke(dp(1), Color.argb(55, 255, 255, 255))
+                            cornerRadius = dp(999).toFloat()
+                        }
+                    } else if (c.layoutParams?.width == ViewGroup.LayoutParams.WRAP_CONTENT &&
+                        !containsTarget(c, binding.tvVlcTitle) && !containsSeek(c)) {
+                        // Keep compact button pills untouched
+                    } else {
+                        c.background = null
+                        clearContainers(c)
+                    }
+                } else if (c !is android.widget.TextView &&
+                    c !is android.widget.ImageView &&
+                    c !is android.widget.SeekBar &&
+                    !c.javaClass.simpleName.contains("TimeBar", ignoreCase = true)) {
+                    c.background = null
+                }
+            }
+        }
+
+        overlay.background = null
+        clearContainers(overlay)
+
+        // Subtle transparent-to-translucent fades ONLY on top & bottom edges (zero solid black block)
+        for (i in 0 until overlay.childCount) {
+            val child = overlay.getChildAt(i)
+            when {
+                containsTarget(child, binding.tvVlcTitle) -> {
+                    child.background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.argb(115, 0, 0, 0), Color.TRANSPARENT)
+                    )
+                }
+                containsSeek(child) -> {
+                    child.background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(35, 0, 0, 0), Color.argb(120, 0, 0, 0))
+                    )
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
