@@ -104,6 +104,14 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
 
         findViewById<View>(R.id.btnDmBack).setOnClickListener { finish() }
         findViewById<View>(R.id.btnDmVerifyE2ee).setOnClickListener { showSafetyDialog() }
+        val openPeerProfile = View.OnClickListener { showPeerProfileDialog() }
+        tvAvatar.setOnClickListener(openPeerProfile)
+        tvName.setOnClickListener(openPeerProfile)
+        tvHeroTag.setOnClickListener(openPeerProfile)
+        tvStatus.setOnClickListener(openPeerProfile)
+        (tvName.parent as? ViewGroup)?.let { p ->
+            if (p.id != R.id.dmRootContainer) p.setOnClickListener(openPeerProfile)
+        }
 
         adapter = DmAdapter(this, myId, peerInit)
         val lm = LinearLayoutManager(this).apply { stackFromEnd = true }
@@ -226,6 +234,271 @@ class PrivateChatActivity : AppCompatActivity(), SocialNetworkManager.Listener {
                 tvStatus.setTextColor(Color.parseColor("#71717A"))
             }
         }
+    }
+
+    private fun showPeerProfileDialog() {
+        val peer = SocialStore.getFriend(this, peerId) ?: return
+        val hero = AvengersTheme.forAvatar(peer.avatarEmoji)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val pCol = hero.primaryColor
+        val sCol = hero.secondaryColor
+        val pDark = Color.rgb(
+            (Color.red(pCol) * 0.48f).toInt(),
+            (Color.green(pCol) * 0.48f).toInt(),
+            (Color.blue(pCol) * 0.48f).toInt()
+        )
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(18), dp(20), dp(20))
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                setStroke((1.25f * d).toInt().coerceAtLeast(1), Color.argb(185, Color.red(pCol), Color.green(pCol), Color.blue(pCol)))
+                cornerRadius = dp(24).toFloat()
+            }
+        }
+
+        var dlg: AlertDialog? = null
+
+        // Top bar: Dossier tag + Close
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val tvHeader = TextView(this).apply {
+            text = "AVENGER DOSSIER"
+            setTextColor(sCol)
+            textSize = 10f
+            letterSpacing = 0.16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val btnX = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#A1A1AA"))
+            textSize = 15f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+            setOnClickListener { dlg?.dismiss() }
+        }
+        topRow.addView(tvHeader)
+        topRow.addView(btnX)
+        card.addView(topRow)
+
+        // Large circular avatar (tap to zoom if custom photo is set)
+        val tvBigAvatar = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 38f
+            layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)).apply { topMargin = dp(10) }
+        }
+        AvatarPhotoHelper.bindAvatarView(tvBigAvatar, peer.avatarEmoji, peer.avatarPhotoB64, pCol)
+        tvBigAvatar.setOnClickListener {
+            val bmp = AvatarPhotoHelper.decodeB64(peer.avatarPhotoB64) ?: return@setOnClickListener
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = GradientDrawable().apply {
+                    setColor(Color.BLACK)
+                    setStroke(dp(1), Color.argb(170, Color.red(pCol), Color.green(pCol), Color.blue(pCol)))
+                    cornerRadius = dp(20).toFloat()
+                }
+            }
+            val iv = android.widget.ImageView(this).apply {
+                setImageBitmap(bmp)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(260), dp(260))
+            }
+            box.addView(iv)
+            val preview = AlertDialog.Builder(this).setView(box).create()
+            preview.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            preview.show()
+        }
+        card.addView(tvBigAvatar)
+
+        // Name
+        card.addView(TextView(this).apply {
+            text = peer.displayName
+            setTextColor(Color.WHITE)
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+        })
+
+        // Hero + Realm badge
+        card.addView(TextView(this).apply {
+            text = "${hero.heroName.uppercase(Locale.US)}  •  ${hero.realm.uppercase(Locale.US)}"
+            setTextColor(sCol)
+            textSize = 10f
+            letterSpacing = 0.10f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0A0A0F"))
+                setStroke(dp(1), Color.argb(110, Color.red(pCol), Color.green(pCol), Color.blue(pCol)))
+                cornerRadius = dp(999).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(7)
+            }
+        })
+
+        // Live presence status
+        val liveStatus = tvStatus.text?.toString().orEmpty().trim().ifBlank { "Encrypted Comms" }
+        card.addView(TextView(this).apply {
+            text = liveStatus
+            setTextColor(Color.parseColor("#A1A1AA"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        })
+
+        // Bio / Quote panel
+        val bioBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#07070A"))
+                setStroke(dp(1), Color.parseColor("#1FFFFFFF"))
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(14)
+            }
+        }
+        bioBox.addView(TextView(this).apply {
+            text = if (peer.bio.isNotBlank()) "BIO" else "TIMELINE MOTTO"
+            setTextColor(Color.parseColor("#71717A"))
+            textSize = 9.5f
+            letterSpacing = 0.14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        bioBox.addView(TextView(this).apply {
+            text = peer.bio.ifBlank { hero.quote }
+            setTextColor(Color.parseColor("#E4E4E7"))
+            textSize = 13f
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        })
+        card.addView(bioBox)
+
+        // Details panel (Friend ID + Copy, Connected date, E2EE)
+        val infoBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#07070A"))
+                setStroke(dp(1), Color.parseColor("#1FFFFFFF"))
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+
+        val idRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        idRow.addView(TextView(this).apply {
+            text = "ID: ${peer.friendId}"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        idRow.addView(TextView(this).apply {
+            text = "Copy ID"
+            setTextColor(sCol)
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F0F14"))
+                setStroke(dp(1), Color.argb(120, Color.red(sCol), Color.green(sCol), Color.blue(sCol)))
+                cornerRadius = dp(999).toFloat()
+            }
+            setOnClickListener {
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Friend ID", peer.friendId))
+                Toast.makeText(this@PrivateChatActivity, "Copied ${peer.friendId}", Toast.LENGTH_SHORT).show()
+            }
+        })
+        infoBox.addView(idRow)
+
+        val addedStr = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date(peer.addedAtMs))
+        infoBox.addView(TextView(this).apply {
+            text = "Connected since $addedStr  •  AES-256 E2EE"
+            setTextColor(Color.parseColor("#71717A"))
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
+        })
+        card.addView(infoBox)
+
+        // Bottom actions: Safety Key + Close
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(16)
+            }
+        }
+        val btnVerify = TextView(this).apply {
+            text = "Safety Key"
+            setTextColor(Color.parseColor("#E4E4E7"))
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#09090D"))
+                setStroke(dp(1), Color.parseColor("#2BFFFFFF"))
+                cornerRadius = dp(12).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) }
+            setOnClickListener {
+                dlg?.dismiss()
+                showSafetyDialog()
+            }
+        }
+        val btnClose = TextView(this).apply {
+            text = "Close"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pDark, pCol)).apply {
+                setStroke(dp(1), Color.argb(165, Color.red(sCol), Color.green(sCol), Color.blue(sCol)))
+                cornerRadius = dp(12).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            setOnClickListener { dlg?.dismiss() }
+        }
+        btnRow.addView(btnVerify)
+        btnRow.addView(btnClose)
+        card.addView(btnRow)
+
+        val scroll = android.widget.ScrollView(this).apply { addView(card) }
+        dlg = AlertDialog.Builder(this).setView(scroll).create()
+        dlg.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            @Suppress("DEPRECATION")
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                attributes = attributes.apply { blurBehindRadius = 0 }
+            }
+        }
+        dlg.show()
     }
 
     private fun showSafetyDialog() {

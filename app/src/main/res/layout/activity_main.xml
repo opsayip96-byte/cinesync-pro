@@ -474,7 +474,8 @@
                 android:visibility="gone"
                 app:show_buffering="when_playing"
                 app:surface_type="surface_view"
-                app:use_controller="false" />
+                app:use_controller="false" 
+        app:shutter_background_color="#000000"/>
 
             <!-- Native YouTube IFrame Player View -->
             <com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
@@ -482,7 +483,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:visibility="gone"
-                app:enableAutomaticInitialization="false" />
+                app:enableAutomaticInitialization="false" 
+        app:surface_type="surface_view"
+        app:shutter_background_color="#000000"/>
 
             <!-- Idle Cinema Placeholder -->
             <LinearLayout

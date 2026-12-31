@@ -1812,6 +1812,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterRoom(code: String, password: String, host: Boolean) {
         SocialNetworkManager.setCinemaStatus("Watching")
+        applyCrispVideoWindowMode(true)
         startVaultCheckpoints()
         scheduleRoomAvatarSync()
         applyPremiumRoomChrome(AvengersTheme.forAvatar(SocialStore.getProfile(this).avatarEmoji))
@@ -1949,6 +1950,7 @@ class MainActivity : AppCompatActivity() {
         saveCurrentResumeProgress()
         sendLeavePresence()
         stopVaultCheckpointsAndSave()
+        applyCrispVideoWindowMode(false)
         SocialNetworkManager.setCinemaStatus("Online")
         refreshContinueScreeningCard()
         broadcastTypingState(false)
@@ -4613,6 +4615,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (hasFocus && currentRoomCode.isNotBlank()) applyCrispVideoWindowMode(true)
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && isRoomFullscreen()) enforceImmersiveFullscreen()
     }
@@ -4620,6 +4623,27 @@ class MainActivity : AppCompatActivity() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         onFullscreenScreenTouched()
+    }
+
+    private fun applyCrispVideoWindowMode(active: Boolean) {
+        @Suppress("DEPRECATION")
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        val lp = window.attributes
+        lp.rotationAnimation = android.view.WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            lp.blurBehindRadius = 0
+            try { window.setBackgroundBlurRadius(0) } catch (_: Exception) {}
+            window.decorView.setRenderEffect(null)
+            binding.roomContainer.setRenderEffect(null)
+        }
+        window.attributes = lp
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            window.colorMode = if (active) {
+                android.content.pm.ActivityInfo.COLOR_MODE_HDR
+            } else {
+                android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT
+            }
+        }
     }
 
     override fun onDestroy() {
