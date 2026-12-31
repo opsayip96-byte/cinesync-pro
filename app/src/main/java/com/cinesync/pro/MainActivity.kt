@@ -4256,6 +4256,12 @@ class MainActivity : AppCompatActivity() {
         fun blackOutAncestors(v: View) {
             var cur: android.view.ViewParent? = v.parent
             while (cur is ViewGroup) {
+                val rName = try { resources.getResourceEntryName(cur.id).lowercase() } catch (_: Exception) { "" }
+                if (rName.contains("overlay") || rName.contains("control") || rName.contains("vlc") ||
+                    rName.contains("player") || rName.contains("video") || rName.contains("scrim") ||
+                    rName.contains("gesture") || rName.contains("hud")) {
+                    break
+                }
                 cur.setBackgroundColor(Color.BLACK)
                 if (cur === binding.roomContainer) break
                 cur = cur.parent
