@@ -1160,6 +1160,7 @@ class MainActivity : AppCompatActivity() {
         setupExtraFullscreenReactions()
         applyPremiumChatTheme()
         applyUltraBlackRoomChat()
+        installImmersiveFullscreenGuard()
         setupTypingIndicator()
         setupPremiumLobby()
         setupSocialSuite()
@@ -4561,7 +4562,68 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val rehideSystemBarsRunnable = Runnable {
+        if (isRoomFullscreen()) enforceImmersiveFullscreen()
+    }
+
+    private fun isRoomFullscreen(): Boolean {
+        return isFullscreen
+    }
+
+    private fun enforceImmersiveFullscreen() {
+        if (!isRoomFullscreen()) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val ctrl = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            ctrl.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            )
+        }
+    }
+
+    private fun installImmersiveFullscreenGuard() {
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, insets ->
+            if (isRoomFullscreen()) {
+                val barsVisible = insets.isVisible(
+                    androidx.core.view.WindowInsetsCompat.Type.statusBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+                )
+                if (barsVisible) {
+                    mainHandler.removeCallbacks(rehideSystemBarsRunnable)
+                    mainHandler.postDelayed(rehideSystemBarsRunnable, 2500L)
+                }
+            }
+            androidx.core.view.ViewCompat.onApplyWindowInsets(v, insets)
+        }
+    }
+
+    private fun onFullscreenScreenTouched() {
+        if (!isRoomFullscreen()) return
+        mainHandler.removeCallbacks(rehideSystemBarsRunnable)
+        mainHandler.postDelayed(rehideSystemBarsRunnable, 120L)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isRoomFullscreen()) enforceImmersiveFullscreen()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        onFullscreenScreenTouched()
+    }
+
     override fun onDestroy() {
+        mainHandler.removeCallbacks(rehideSystemBarsRunnable)
         stopVaultCheckpointsAndSave()
         roomMiniDmDialog?.dismiss()
         socialListener?.let { SocialNetworkManager.removeListener(it) }
